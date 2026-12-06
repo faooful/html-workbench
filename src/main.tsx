@@ -1,5 +1,6 @@
 import * as React from "react"
 import { createRoot } from "react-dom/client"
+import { marked } from "marked"
 import { Code2, Copy, ExternalLink, FileText, LayoutPanelTop, Menu, Moon, MoreHorizontal, Pencil, Plus, Save, Search, Sun, Trash2 } from "lucide-react"
 
 import {
@@ -28,7 +29,7 @@ import {
 import { cn } from "./lib/utils"
 import "./styles.css"
 
-type HtmlFile = {
+type MarkdownFile = {
   name: string
   path: string
   mtime: number
@@ -36,111 +37,90 @@ type HtmlFile = {
   title?: string | null
 }
 
-type HtmlAPI = {
-  listHtmlFiles: (dirPath?: string | null) => Promise<HtmlFile[]>
+type MarkdownAPI = {
+  listMarkdownFiles: (dirPath?: string | null) => Promise<MarkdownFile[]>
   readFile: (filePath: string) => Promise<string | null>
   writeFile: (filePath: string, content: string) => Promise<boolean>
-  openInBrowser: (filePath: string) => Promise<unknown>
+  openExternally: (filePath: string) => Promise<unknown>
   revealInFinder: (filePath: string) => Promise<unknown>
   getWatchDir: () => Promise<string | null>
   setWatchDir: (dirPath: string) => Promise<boolean>
   chooseDirectory: () => Promise<string | null>
-  createHtmlFile: (dirPath: string | null, title: string) => Promise<{ name: string; path: string } | null>
-  deleteHtmlFile: (filePath: string) => Promise<boolean>
-  renameHtmlFile: (oldPath: string, newName: string) => Promise<string | null>
+  createMarkdownFile: (dirPath: string | null, title: string) => Promise<{ name: string; path: string } | null>
+  deleteMarkdownFile: (filePath: string) => Promise<boolean>
+  renameMarkdownFile: (oldPath: string, newName: string) => Promise<string | null>
 }
 
 declare global {
   interface Window {
-    htmlAPI?: HtmlAPI
+    markdownAPI?: MarkdownAPI
   }
 }
 
 const AUTOSAVE_DELAYS = [1000, 3000, 5000, 10000]
-const PREF_KEY = "htmlWorkbenchPrefs"
-const HTML_TAGS = ["a", "article", "aside", "b", "blockquote", "br", "button", "canvas", "code", "div", "em", "footer", "form", "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "i", "img", "input", "label", "li", "main", "nav", "ol", "option", "p", "pre", "section", "select", "span", "strong", "table", "tbody", "td", "textarea", "th", "thead", "tr", "ul"]
-const VOID_TAGS = new Set(["br", "hr", "img", "input"])
-const TAG_COMPLETIONS: Record<string, { text: string; caretOffset: number }> = {
-  a: { text: '<a href=""></a>', caretOffset: 9 },
-  button: { text: '<button type="button"></button>', caretOffset: 22 },
-  img: { text: '<img src="" alt="" />', caretOffset: 10 },
-  input: { text: '<input type="text" />', caretOffset: 13 },
-}
-const PLAN_SNIPPET = `<article class="agent-plan">
-  <h1>Plan Title</h1>
+const PREF_KEY = "markdownWorkbenchPrefs"
+const MARKDOWN_EXTENSION = /\.(md|markdown)$/i
+const LIST_PREFIX = /^(\s*)([-*+]|\d+[.)])(\s+)(\[[ xX]\]\s+)?/
+const PLAN_SNIPPET = `# Plan Title
 
-  <section>
-    <h2>Goal</h2>
-    <p>Describe the outcome this work should achieve.</p>
-  </section>
+## Goal
 
-  <section>
-    <h2>Context</h2>
-    <p>Capture the current state, constraints, and relevant background.</p>
-  </section>
+Describe the outcome this work should achieve.
 
-  <section>
-    <h2>Requirements</h2>
-    <ul>
-      <li>Requirement one</li>
-      <li>Requirement two</li>
-    </ul>
-  </section>
+## Context
 
-  <section data-prototype="true">
-    <h2>Prototype</h2>
-    <p>Replace this with a simple inline HTML prototype.</p>
-  </section>
+Capture the current state, constraints, and relevant background.
 
-  <section>
-    <h2>Implementation Notes</h2>
-    <p>Call out important files, data flow, edge cases, or sequencing.</p>
-  </section>
+## Requirements
 
-  <section>
-    <h2>Acceptance Criteria</h2>
-    <ul>
-      <li>Expected behavior is verifiable.</li>
-      <li>Relevant checks pass.</li>
-    </ul>
-  </section>
+- Requirement one
+- Requirement two
 
-  <section>
-    <h2>Open Questions</h2>
-    <ul>
-      <li>Question to resolve before implementation.</li>
-    </ul>
-  </section>
-</article>`
-const PROTOTYPE_SNIPPET = `<section data-prototype="true">
-  <h2>Prototype</h2>
-  <div class="prototype-surface">
-    <h3>Prototype state</h3>
-    <p>Describe or build the UI state the implementing agent should understand.</p>
-    <button type="button">Primary action</button>
-  </div>
-</section>`
+## Prototype
+
+> Sketch the UI state or flow the implementing agent should understand.
+
+## Implementation Notes
+
+Call out important files, data flow, edge cases, or sequencing.
+
+## Acceptance Criteria
+
+- [ ] Expected behavior is verifiable.
+- [ ] Relevant checks pass.
+
+## Open Questions
+
+- Question to resolve before implementation.
+`
+const PROTOTYPE_SNIPPET = `## Prototype
+
+> **Prototype state:** describe the UI state the implementing agent should understand.
+>
+> - Primary action: what it does
+> - Empty, loading, and error states
+`
 const SLASH_COMMANDS = [
   { key: "plan", label: "Agent plan scaffold", aliases: ["brief", "handoff", "spec"], snippet: PLAN_SNIPPET },
   { key: "prototype", label: "Prototype block", aliases: ["proto", "mockup"], snippet: PROTOTYPE_SNIPPET },
-  { key: "requirements", label: "Requirements section", aliases: ["reqs"], snippet: "<section>\n  <h2>Requirements</h2>\n  <ul>\n    <li>Requirement one</li>\n  </ul>\n</section>" },
-  { key: "acceptance", label: "Acceptance criteria", aliases: ["criteria", "done"], snippet: "<section>\n  <h2>Acceptance Criteria</h2>\n  <ul>\n    <li>Expected behavior is verifiable.</li>\n  </ul>\n</section>" },
-  { key: "questions", label: "Open questions", aliases: ["open"], snippet: "<section>\n  <h2>Open Questions</h2>\n  <ul>\n    <li>Question to resolve.</li>\n  </ul>\n</section>" },
-  { key: "notes", label: "Implementation notes", aliases: ["implementation"], snippet: "<section>\n  <h2>Implementation Notes</h2>\n  <p>Important implementation context.</p>\n</section>" },
-  { key: "decision", label: "Decision record", aliases: ["adr", "choice"], snippet: "<section>\n  <h2>Decision</h2>\n  <p><strong>Decision:</strong> Chosen approach.</p>\n  <p><strong>Reason:</strong> Why this is the right tradeoff.</p>\n</section>" },
-  { key: "todo", label: "Todo list", aliases: ["tasks", "checklist"], snippet: "<section>\n  <h2>Todo</h2>\n  <ul>\n    <li>Task one</li>\n  </ul>\n</section>" },
-  { key: "h1", label: "Heading 1", aliases: ["heading", "title"], snippet: "<h1>Heading</h1>" },
-  { key: "h2", label: "Heading 2", aliases: ["subheading"], snippet: "<h2>Heading</h2>" },
-  { key: "p", label: "Paragraph", aliases: ["text"], snippet: "<p>Paragraph text</p>" },
-  { key: "ul", label: "Bulleted list", aliases: ["list", "unordered"], snippet: "<ul>\n  <li>First item</li>\n  <li>Second item</li>\n</ul>" },
-  { key: "ol", label: "Numbered list", aliases: ["ordered"], snippet: "<ol>\n  <li>First item</li>\n  <li>Second item</li>\n</ol>" },
-  { key: "quote", label: "Quote", aliases: ["blockquote"], snippet: "<blockquote>\n  <p>Quote text</p>\n</blockquote>" },
-  { key: "table", label: "Table", aliases: ["grid"], snippet: "<table>\n  <thead>\n    <tr><th>Column</th><th>Column</th></tr>\n  </thead>\n  <tbody>\n    <tr><td>Value</td><td>Value</td></tr>\n  </tbody>\n</table>" },
-  { key: "image", label: "Image", aliases: ["img", "picture"], snippet: '<img src="" alt="" />' },
-  { key: "button", label: "Button", aliases: ["cta"], snippet: '<button type="button">Button</button>' },
-  { key: "card", label: "Card", aliases: ["panel"], snippet: '<section class="card">\n  <h2>Card title</h2>\n  <p>Card content</p>\n</section>' },
-  { key: "section", label: "Section", aliases: ["block"], snippet: "<section>\n  <h2>Section title</h2>\n  <p>Section content</p>\n</section>" },
-  { key: "canvas", label: "Canvas placeholder", aliases: ["drawing"], snippet: '<section class="canvas-block" data-prototype="true">\n  <h2>Canvas Prototype</h2>\n  <canvas width="640" height="360" aria-label="Canvas placeholder"></canvas>\n</section>' },
+  { key: "requirements", label: "Requirements section", aliases: ["reqs"], snippet: "## Requirements\n\n- Requirement one\n" },
+  { key: "acceptance", label: "Acceptance criteria", aliases: ["criteria", "done"], snippet: "## Acceptance Criteria\n\n- [ ] Expected behavior is verifiable.\n" },
+  { key: "questions", label: "Open questions", aliases: ["open"], snippet: "## Open Questions\n\n- Question to resolve.\n" },
+  { key: "notes", label: "Implementation notes", aliases: ["implementation"], snippet: "## Implementation Notes\n\nImportant implementation context.\n" },
+  { key: "decision", label: "Decision record", aliases: ["adr", "choice"], snippet: "## Decision\n\n**Decision:** Chosen approach.\n\n**Reason:** Why this is the right tradeoff.\n" },
+  { key: "todo", label: "Todo list", aliases: ["tasks", "checklist"], snippet: "## Todo\n\n- [ ] Task one\n- [ ] Task two\n" },
+  { key: "h1", label: "Heading 1", aliases: ["heading", "title"], snippet: "# Heading" },
+  { key: "h2", label: "Heading 2", aliases: ["subheading"], snippet: "## Heading" },
+  { key: "h3", label: "Heading 3", aliases: ["minor"], snippet: "### Heading" },
+  { key: "ul", label: "Bulleted list", aliases: ["list", "unordered"], snippet: "- First item\n- Second item" },
+  { key: "ol", label: "Numbered list", aliases: ["ordered"], snippet: "1. First item\n2. Second item" },
+  { key: "quote", label: "Quote", aliases: ["blockquote"], snippet: "> Quote text" },
+  { key: "code", label: "Code block", aliases: ["fence", "snippet"], snippet: "```ts\n// code\n```" },
+  { key: "table", label: "Table", aliases: ["grid"], snippet: "| Column | Column |\n| --- | --- |\n| Value | Value |" },
+  { key: "image", label: "Image", aliases: ["img", "picture"], snippet: "![Alt text](image.png)" },
+  { key: "link", label: "Link", aliases: ["url", "href"], snippet: "[Link text](https://example.com)" },
+  { key: "divider", label: "Divider", aliases: ["hr", "rule"], snippet: "---" },
+  { key: "callout", label: "Callout", aliases: ["note", "tip"], snippet: "> **Note:** Something worth calling out." },
 ]
 
 type SlashCommand = (typeof SLASH_COMMANDS)[number]
@@ -156,50 +136,64 @@ type PaletteItem = {
   run: () => void | Promise<unknown>
 }
 
-const sampleFiles: HtmlFile[] = [
-  { name: "checkout-spec.html", path: "/mock/checkout-spec.html", mtime: Date.now() - 5 * 60_000, size: 800, title: "checkout-spec" },
-  { name: "api-latency-report.html", path: "/mock/api-latency-report.html", mtime: Date.now() - 2 * 60 * 60_000, size: 900, title: "api-latency-report" },
-  { name: "onboarding-design.html", path: "/mock/onboarding-design.html", mtime: Date.now() - 24 * 60 * 60_000, size: 1000, title: "onboarding-design" },
+const sampleFiles: MarkdownFile[] = [
+  { name: "checkout-spec.md", path: "/mock/checkout-spec.md", mtime: Date.now() - 5 * 60_000, size: 800, title: "Checkout Flow Spec" },
+  { name: "api-latency-report.md", path: "/mock/api-latency-report.md", mtime: Date.now() - 2 * 60 * 60_000, size: 900, title: "API Latency Report" },
+  { name: "onboarding-design.md", path: "/mock/onboarding-design.md", mtime: Date.now() - 24 * 60 * 60_000, size: 1000, title: "Onboarding Design" },
 ]
 
-const sampleContent = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>Checkout Flow Spec</title>
-  <style>
-    body { font: 15px/1.6 system-ui; margin: 0; padding: 40px; max-width: 720px; color: #1a1a1a; }
-    h1 { font-size: 26px; margin: 0 0 24px; }
-    h2 { font-size: 18px; margin: 28px 0 12px; }
-    p { margin: 10px 0; color: #444; }
-  </style>
-</head>
-<body>
-  <h1>Checkout Flow Spec</h1>
-  <h2>Overview</h2>
-  <p>This document describes the checkout flow for the v2 redesign.</p>
-  <h2>States</h2>
-  <p>Cart → Address → Payment → Confirmation</p>
-</body>
-</html>`
+const sampleContent = `# Checkout Flow Spec
 
-function ensureApi(): HtmlAPI {
-  if (window.htmlAPI) return window.htmlAPI
+This document describes the checkout flow for the **v2 redesign**.
+
+## States
+
+1. Cart
+2. Address
+3. Payment
+4. Confirmation
+
+## Requirements
+
+- [x] Guest checkout without an account
+- [ ] Saved addresses for signed-in users
+- [ ] Apple Pay and card payments
+
+## Error handling
+
+| Step | Failure | Recovery |
+| --- | --- | --- |
+| Address | Invalid postcode | Inline message, keep the form |
+| Payment | Card declined | Offer another method |
+
+> **Note:** keep every step on one screen on mobile.
+
+\`\`\`ts
+type CheckoutStep = "cart" | "address" | "payment" | "confirmation"
+\`\`\`
+`
+
+function stripMarkdownExtension(name: string) {
+  return name.replace(MARKDOWN_EXTENSION, "")
+}
+
+function ensureApi(): MarkdownAPI {
+  if (window.markdownAPI) return window.markdownAPI
   let files = [...sampleFiles]
-  const contents = new Map(files.map(file => [file.path, sampleContent]))
+  const contents = new Map(files.map(file => [file.path, sampleContent.replace("Checkout Flow Spec", file.title || "Untitled")]))
   return {
-    async listHtmlFiles() {
+    async listMarkdownFiles() {
       return files
     },
     async readFile(filePath) {
-      return contents.get(filePath) || sampleContent
+      return contents.get(filePath) ?? sampleContent
     },
     async writeFile(filePath, content) {
       contents.set(filePath, content)
-      files = files.map(file => file.path === filePath ? { ...file, mtime: Date.now() } : file)
+      files = files.map(file => file.path === filePath ? { ...file, mtime: Date.now(), title: inferTitle(content) } : file)
       return true
     },
-    async openInBrowser() {
+    async openExternally() {
       return true
     },
     async revealInFinder() {
@@ -214,19 +208,19 @@ function ensureApi(): HtmlAPI {
     async chooseDirectory() {
       return "/mock"
     },
-    async createHtmlFile(_dirPath, title) {
+    async createMarkdownFile(_dirPath, title) {
       const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "untitled"
-      const file = { name: `${slug}.html`, path: `/mock/${slug}.html`, mtime: Date.now(), size: 0, title }
+      const file = { name: `${slug}.md`, path: `/mock/${slug}.md`, mtime: Date.now(), size: 0, title }
       files = [file, ...files]
-      contents.set(file.path, `<!DOCTYPE html><html><head><title>${title}</title></head><body><h1>${title}</h1></body></html>`)
+      contents.set(file.path, `# ${title}\n\nStart writing here.\n`)
       return file
     },
-    async deleteHtmlFile(filePath) {
+    async deleteMarkdownFile(filePath) {
       files = files.filter(file => file.path !== filePath)
       return true
     },
-    async renameHtmlFile(oldPath, newName) {
-      const nextPath = oldPath.replace(/[^/]+$/, newName.endsWith(".html") ? newName : `${newName}.html`)
+    async renameMarkdownFile(oldPath, newName) {
+      const nextPath = oldPath.replace(/[^/]+$/, MARKDOWN_EXTENSION.test(newName) ? newName : `${newName}.md`)
       files = files.map(file => file.path === oldPath ? { ...file, path: nextPath, name: nextPath.split("/").pop() || newName } : file)
       contents.set(nextPath, contents.get(oldPath) || "")
       contents.delete(oldPath)
@@ -256,35 +250,50 @@ function relativeTime(ms: number) {
 }
 
 function inferTitle(content: string) {
-  const title = content.match(/<title[^>]*>([^<]+)<\/title>/i)?.[1]
-  const heading = content.match(/<h1[^>]*>(.*?)<\/h1>/i)?.[1]
+  const frontmatterTitle = content.match(/^---\s*\n[\s\S]*?^title:\s*["']?(.+?)["']?\s*$[\s\S]*?\n---/m)?.[1]
+  const heading = content.match(/^#\s+(.+?)\s*#*\s*$/m)?.[1]
   const firstLine = content.split("\n").find(line => line.trim())
-  return (title || heading || firstLine || "Untitled").replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 64)
+  return (frontmatterTitle || heading || firstLine || "Untitled").replace(/[#*_`>[\]]/g, " ").replace(/\s+/g, " ").trim().slice(0, 64)
+}
+
+function stripFrontmatter(content: string) {
+  return content.replace(/^---\s*\n[\s\S]*?\n---\s*(\n|$)/, "")
 }
 
 function previewStyle(theme: string) {
   const dark = theme === "dark"
   const bg = dark ? "#151515" : "#f7f7f4"
   const fg = dark ? "#f4f4f2" : "#1f1f1d"
+  const muted = dark ? "#a3a39e" : "#5c5c57"
   const heading = dark ? "#ffffff" : "#181816"
   const border = dark ? "#2e2e2c" : "#deded8"
-  return `<style data-html-workbench-preview>
-html,body{background:${bg};color:${fg};font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
-body{margin:0}h1,h2,h3,h4,h5,h6{color:${heading};font-weight:750}p,li,td,th{color:${fg}}
-table{border-collapse:collapse}th,td{border:1px solid ${border};padding:8px 10px}
-[data-prototype]{margin:24px 0;padding:18px;border:1px solid ${border};border-radius:10px;background:${dark ? "#1c1c1a" : "#fff"}}
-.prototype-surface{padding:18px;border:1px solid ${border};border-left:3px solid #ff6d3a;border-radius:8px;background:${dark ? "#20201e" : "#f1f1ec"}}
+  const surface = dark ? "#1f1f1d" : "#efefe9"
+  return `<style data-markdown-workbench-preview>
+*,*::before,*::after{box-sizing:border-box}
+html,body{background:${bg};color:${fg};font:16px/1.65 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{margin:0;padding:40px 44px 80px}
+.markdown-body{max-width:760px}
+h1,h2,h3,h4,h5,h6{color:${heading};font-weight:750;line-height:1.25;letter-spacing:-0.02em;margin:1.6em 0 0.6em}
+h1{font-size:2em;margin-top:0}h2{font-size:1.45em;padding-bottom:0.3em;border-bottom:1px solid ${border}}h3{font-size:1.2em}
+p,li,td,th{color:${fg}}p,ul,ol,blockquote,table,pre{margin:0 0 1em}
+a{color:#ff6d3a}
+ul,ol{padding-left:1.6em}li+li{margin-top:0.25em}
+li:has(> input[type=checkbox]){list-style:none;margin-left:-1.4em}
+input[type=checkbox]{margin:0 0.5em 0 0;accent-color:#ff6d3a}
+blockquote{margin-left:0;padding:0.6em 1em;border-left:3px solid #ff6d3a;background:${surface};border-radius:0 8px 8px 0;color:${muted}}
+blockquote p:last-child{margin-bottom:0}
+code{font-family:"Geist Mono Variable",ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.88em;background:${surface};border:1px solid ${border};border-radius:5px;padding:0.1em 0.35em}
+pre{background:${surface};border:1px solid ${border};border-radius:10px;padding:14px 16px;overflow:auto}
+pre code{background:none;border:0;padding:0;font-size:0.85em}
+table{border-collapse:collapse;display:block;overflow:auto}th,td{border:1px solid ${border};padding:8px 12px;text-align:left}th{background:${surface}}
+hr{border:0;border-top:1px solid ${border};margin:2em 0}
+img{max-width:100%;border-radius:8px}
 </style>`
 }
 
 function buildPreviewSrcdoc(content: string, theme: string) {
-  const style = previewStyle(theme)
-  if (/<html[\s>]/i.test(content)) {
-    if (/<\/head>/i.test(content)) return content.replace(/<\/head>/i, `${style}</head>`)
-    if (/<head[\s>]/i.test(content)) return content.replace(/<head([^>]*)>/i, `<head$1>${style}`)
-    return content.replace(/<html([^>]*)>/i, `<html$1><head>${style}</head>`)
-  }
-  return `<!DOCTYPE html><html><head>${style}</head><body>${content}</body></html>`
+  const body = marked.parse(stripFrontmatter(content), { async: false, gfm: true }) as string
+  return `<!DOCTYPE html><html><head>${previewStyle(theme)}</head><body><article class="markdown-body">${body}</article></body></html>`
 }
 
 function normalizeSearch(value: string) {
@@ -304,7 +313,7 @@ function App() {
   const [theme, setThemeState] = React.useState<string>(prefs.theme || "dark")
   const [paneMode, setPaneMode] = React.useState<"split" | "editor" | "preview">("split")
   const [railHidden, setRailHidden] = React.useState(false)
-  const [files, setFiles] = React.useState<HtmlFile[]>([])
+  const [files, setFiles] = React.useState<MarkdownFile[]>([])
   const [watchDir, setWatchDir] = React.useState<string | null>(null)
   const [activePath, setActivePath] = React.useState<string | null>(prefs.lastFilePath || null)
   const [content, setContent] = React.useState("")
@@ -333,7 +342,7 @@ function App() {
   const paletteItemRefs = React.useRef(new Map<string, HTMLButtonElement>())
 
   const activeFile = files.find(file => file.path === activePath)
-  const activeTitle = activeFile?.title || activeFile?.name?.replace(/\.html$/, "") || inferTitle(content) || "Untitled"
+  const activeTitle = activeFile?.title || (activeFile ? stripMarkdownExtension(activeFile.name) : "") || inferTitle(content) || "Untitled"
   const lineCount = Math.max(1, content.split("\n").length)
   const lineNumbers = Array.from({ length: lineCount }, (_, index) => index + 1).join("\n")
 
@@ -363,7 +372,7 @@ function App() {
 
   const refreshFiles = React.useCallback(async (dir = watchDir) => {
     if (!dir) return []
-    const next = await api.listHtmlFiles(dir)
+    const next = await api.listMarkdownFiles(dir)
     setFiles(next)
     return next
   }, [api, watchDir])
@@ -406,7 +415,7 @@ function App() {
       const dir = await api.getWatchDir()
       if (!live) return
       setWatchDir(dir)
-      const listed = dir ? await api.listHtmlFiles(dir) : []
+      const listed = dir ? await api.listMarkdownFiles(dir) : []
       if (!live) return
       setFiles(listed)
       const preferred = listed.find(file => file.path === activePath)?.path || listed[0]?.path
@@ -579,13 +588,16 @@ function App() {
     const next = `${content.slice(0, start)}${replacement}${content.slice(end)}`
     const caretStart = selectionStart ?? start + replacement.length
     const caretEnd = selectionEnd ?? caretStart
+    if (editor) {
+      // Apply the edit to the DOM immediately so fast typing after Enter or a
+      // slash command lands at the new caret, not at the end of the document.
+      editor.value = next
+      editor.focus()
+      editor.setSelectionRange(caretStart, caretEnd)
+    }
     setContent(next)
     setDirty(true)
     setSaveLabel("Unsaved")
-    window.setTimeout(() => {
-      editor?.focus()
-      editor?.setSelectionRange(caretStart, caretEnd)
-    }, 0)
   }
 
   function applySlashCommand(index = slash.index) {
@@ -598,40 +610,22 @@ function App() {
     return true
   }
 
-  function completePartialTag() {
+  function continueList() {
     const editor = editorRef.current
     if (!editor || editor.selectionStart !== editor.selectionEnd) return false
     const caret = editor.selectionStart
-    const before = content.slice(0, caret)
-    const match = before.match(/<([a-z0-9-]*)$/i)
+    const lineStart = content.lastIndexOf("\n", caret - 1) + 1
+    const line = content.slice(lineStart, caret)
+    const match = line.match(LIST_PREFIX)
     if (!match) return false
-    const partial = match[1].toLowerCase()
-    if (!partial) return false
-    const tag = HTML_TAGS.find(item => item.startsWith(partial))
-    if (!tag) return false
-    const start = caret - partial.length
-    const completion = TAG_COMPLETIONS[tag]
-    const replacement = completion?.text.slice(1) || (VOID_TAGS.has(tag) ? `${tag} />` : `${tag}></${tag}>`)
-    const selection = start + (completion ? completion.caretOffset - 1 : tag.length + 1)
-    replaceEditorRange(start, caret, replacement, selection, selection)
-    return true
-  }
-
-  function completeBareTag() {
-    const editor = editorRef.current
-    if (!editor || editor.selectionStart !== editor.selectionEnd) return false
-    const caret = editor.selectionStart
-    const before = content.slice(0, caret)
-    const match = before.match(/(^|[\s>])([a-z][a-z0-9-]*)$/i)
-    if (!match) return false
-    const token = match[2].toLowerCase()
-    const tag = HTML_TAGS.find(item => item === token) || HTML_TAGS.find(item => item.startsWith(token))
-    if (!tag) return false
-    const start = caret - token.length
-    const completion = TAG_COMPLETIONS[tag]
-    const replacement = completion?.text || (VOID_TAGS.has(tag) ? `<${tag} />` : `<${tag}></${tag}>`)
-    const selection = start + (completion?.caretOffset ?? (VOID_TAGS.has(tag) ? replacement.length : tag.length + 2))
-    replaceEditorRange(start, caret, replacement, selection, selection)
+    if (line.trim() === match[0].trim()) {
+      replaceEditorRange(lineStart, caret, "")
+      return true
+    }
+    const [, indent, marker, gap, checkbox] = match
+    const nextMarker = /^\d+/.test(marker) ? `${Number.parseInt(marker, 10) + 1}${marker.slice(-1)}` : marker
+    const insert = `\n${indent}${nextMarker}${gap}${checkbox ? "[ ] " : ""}`
+    replaceEditorRange(caret, caret, insert)
     return true
   }
 
@@ -658,16 +652,20 @@ function App() {
       else setSlash({ open: false, start: -1, index: 0, items: [] })
       return
     }
+    if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      if (continueList()) event.preventDefault()
+      return
+    }
     if (event.key === "Tab") {
       event.preventDefault()
-      if (!completePartialTag() && !completeBareTag()) insertTabSpaces()
+      insertTabSpaces()
     }
   }
 
   async function createFile(event: React.FormEvent) {
     event.preventDefault()
     const title = newTitle.trim() || "Untitled"
-    const result = await api.createHtmlFile(watchDir, title)
+    const result = await api.createMarkdownFile(watchDir, title)
     if (!result) return showToast("Could not create file")
     setNewOpen(false)
     setNewTitle("")
@@ -679,10 +677,10 @@ function App() {
 
   async function renameFile(path = activePath) {
     if (!path) return
-    const current = files.find(file => file.path === path)?.name?.replace(/\.html$/, "") || "Untitled"
+    const current = stripMarkdownExtension(files.find(file => file.path === path)?.name || "") || "Untitled"
     const next = window.prompt("Rename file", current)
     if (!next?.trim()) return
-    const renamed = await api.renameHtmlFile(path, next.trim())
+    const renamed = await api.renameMarkdownFile(path, next.trim())
     if (!renamed) return showToast("Could not rename file")
     await refreshFiles()
     if (path === activePath) setActivePath(renamed)
@@ -690,8 +688,8 @@ function App() {
 
   async function deleteFile() {
     if (!activePath) return
-    if (!window.confirm("Delete this HTML file?")) return
-    const ok = await api.deleteHtmlFile(activePath)
+    if (!window.confirm("Delete this markdown file?")) return
+    const ok = await api.deleteMarkdownFile(activePath)
     if (!ok) return showToast("Could not delete file")
     const listed = await refreshFiles()
     const next = listed[0]
@@ -703,7 +701,7 @@ function App() {
   }
 
   async function copyBrief() {
-    const brief = `Use the HTML file at ${activePath || "an unsaved document"} as the source of truth.\n\n${content}`
+    const brief = `Use the markdown file at ${activePath || "an unsaved document"} as the source of truth.\n\n${content}`
     await navigator.clipboard.writeText(brief)
     showToast("Copied agent brief")
   }
@@ -723,13 +721,13 @@ function App() {
 
   const paletteItems: PaletteItem[] = [
     ...files.map(file => {
-      const title = file.title || file.name.replace(/\.html$/, "")
+      const title = file.title || stripMarkdownExtension(file.name)
       return {
         id: `file:${file.path}`,
         group: "Files" as const,
         label: title,
         detail: `${file.name} · ${relativeTime(file.mtime)}`,
-        keywords: [file.name, file.path, title, "open document html"],
+        keywords: [file.name, file.path, title, "open document markdown md"],
         icon: <FileText size={15} />,
         run: () => openFile(file.path),
       }
@@ -737,9 +735,9 @@ function App() {
     {
       id: "action:new",
       group: "Actions",
-      label: "New HTML file",
+      label: "New markdown file",
       detail: "Create a document in the app library",
-      keywords: ["create file document html new plus"],
+      keywords: ["create file document markdown md new plus"],
       shortcut: "⌘N",
       icon: <Plus size={15} />,
       run: () => setNewOpen(true),
@@ -789,7 +787,7 @@ function App() {
         id: "action:rename",
         group: "Actions" as const,
         label: "Rename current file",
-        detail: activeFile?.name || "Current HTML file",
+        detail: activeFile?.name || "Current markdown file",
         keywords: ["rename title file document"],
         icon: <Pencil size={15} />,
         run: () => renameFile(),
@@ -807,7 +805,7 @@ function App() {
         id: "action:copy-brief",
         group: "Actions" as const,
         label: "Copy agent brief",
-        detail: "Copy path plus full HTML content",
+        detail: "Copy path plus full markdown content",
         keywords: ["copy agent brief prompt clipboard source"],
         icon: <Copy size={15} />,
         run: copyBrief,
@@ -815,11 +813,11 @@ function App() {
       {
         id: "action:browser",
         group: "Actions" as const,
-        label: "Open in browser",
-        detail: "Open the rendered HTML file externally",
-        keywords: ["open browser external render"],
+        label: "Open in default app",
+        detail: "Open the markdown file in your default app",
+        keywords: ["open external default app editor"],
         icon: <ExternalLink size={15} />,
-        run: () => api.openInBrowser(activePath),
+        run: () => api.openExternally(activePath),
       },
       {
         id: "action:finder",
@@ -834,7 +832,7 @@ function App() {
         id: "action:delete",
         group: "Actions" as const,
         label: "Delete current file",
-        detail: activeFile?.name || "Current HTML file",
+        detail: activeFile?.name || "Current markdown file",
         keywords: ["delete remove trash file document"],
         icon: <Trash2 size={15} />,
         run: deleteFile,
@@ -854,7 +852,7 @@ function App() {
       group: "View",
       label: "Focus editor",
       detail: "Hide the preview pane",
-      keywords: ["view editor html code source"],
+      keywords: ["view editor markdown md source"],
       icon: <Code2 size={15} />,
       run: () => setPaneMode("editor"),
     },
@@ -863,7 +861,7 @@ function App() {
       group: "View",
       label: "Focus preview",
       detail: "Hide the editor pane",
-      keywords: ["view preview render iframe"],
+      keywords: ["view preview render rendered output"],
       icon: <LayoutPanelTop size={15} />,
       run: () => setPaneMode("preview"),
     },
@@ -947,7 +945,7 @@ function App() {
           <SidebarGroup>
             <SidebarGroupLabel>
               <span>Files</span>
-              <button className="rounded-md p-1 hover:bg-sidebar-accent" type="button" onClick={() => setNewOpen(true)} aria-label="Create HTML file">
+              <button className="rounded-md p-1 hover:bg-sidebar-accent" type="button" onClick={() => setNewOpen(true)} aria-label="Create markdown file">
                 <Plus size={15} />
               </button>
             </SidebarGroupLabel>
@@ -959,7 +957,7 @@ function App() {
                     <SidebarMenuItem key={file.path} className="group/menu-item">
                       <SidebarMenuButton isActive={active} onClick={() => openFile(file.path)}>
                         <span className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2">
-                          <strong className="truncate text-sm">{file.title || file.name.replace(/\.html$/, "")}</strong>
+                          <strong className="truncate text-sm">{file.title || stripMarkdownExtension(file.name)}</strong>
                           <em className="text-[11px] not-italic text-sidebar-foreground/45">{relativeTime(file.mtime)}</em>
                         </span>
                       </SidebarMenuButton>
@@ -968,7 +966,7 @@ function App() {
                       </SidebarMenuAction>
                     </SidebarMenuItem>
                   )
-                }) : <li className="px-2 py-1 text-sm text-sidebar-foreground/50">No HTML files here yet.</li>}
+                }) : <li className="px-2 py-1 text-sm text-sidebar-foreground/50">No markdown files here yet.</li>}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
@@ -990,7 +988,7 @@ function App() {
               <div className="popover">
                 <button type="button" onClick={() => { setMenuOpen(false); void copyPath() }}>Copy path</button>
                 <button type="button" onClick={() => { setMenuOpen(false); void copyBrief() }}>Copy agent brief</button>
-                <button type="button" onClick={() => { setMenuOpen(false); activePath && void api.openInBrowser(activePath) }}>Open in browser</button>
+                <button type="button" onClick={() => { setMenuOpen(false); activePath && void api.openExternally(activePath) }}>Open in default app</button>
                 <button type="button" onClick={() => { setMenuOpen(false); activePath && void api.revealInFinder(activePath) }}>Reveal in Finder</button>
                 <hr />
                 <button type="button" onClick={() => { setMenuOpen(false); void renameFile() }}>Rename file</button>
@@ -1001,7 +999,7 @@ function App() {
         </header>
 
         <div className="pane-toolbar">
-          <div className="pane-title editor-title"><span>HTML</span><button className="icon-button" type="button" onClick={() => setPaneMode(paneMode === "editor" ? "split" : "editor")}>↗</button></div>
+          <div className="pane-title editor-title"><span>Markdown</span><button className="icon-button" type="button" onClick={() => setPaneMode(paneMode === "editor" ? "split" : "editor")}>↗</button></div>
           <div className="pane-title preview-title"><span>Preview</span><button className="icon-button" type="button" onClick={() => setPaneMode(paneMode === "preview" ? "split" : "preview")}>↗</button></div>
         </div>
 
@@ -1011,7 +1009,7 @@ function App() {
               <pre ref={lineRef} className="line-numbers" aria-hidden="true">{lineNumbers}</pre>
               <textarea
                 ref={editorRef}
-                className="html-editor"
+                className="markdown-editor"
                 spellCheck={false}
                 autoComplete="off"
                 wrap="soft"
@@ -1021,8 +1019,8 @@ function App() {
                 onClick={() => window.setTimeout(updateSlashMenu, 0)}
                 onKeyUp={() => window.setTimeout(updateSlashMenu, 0)}
                 onScroll={handleEditorScroll}
-                aria-label="HTML editor"
-                placeholder="Paste or write HTML here..."
+                aria-label="Markdown editor"
+                placeholder="Paste or write markdown here..."
               />
             </div>
             {slash.open && (
@@ -1052,7 +1050,7 @@ function App() {
             <iframe
               ref={previewRef}
               className="preview-frame"
-              title="HTML render"
+              title="Markdown preview"
               onLoad={handlePreviewLoad}
             />
           </section>
@@ -1133,7 +1131,7 @@ function App() {
           <form className="modal-card" onSubmit={createFile}>
             <div>
               <p className="m-0 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">New file</p>
-              <h2 className="m-0 mt-1 text-xl font-bold">Create HTML file</h2>
+              <h2 className="m-0 mt-1 text-xl font-bold">Create markdown file</h2>
             </div>
             <label className="grid gap-2 text-sm text-[var(--text-secondary)]">
               <span>Title</span>
