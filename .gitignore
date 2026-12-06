@@ -6,8 +6,9 @@ node_modules/
 .prefs.json
 .design-sources.json
 .design-repos.json
-html-files/*.html
-!html-files/.gitkeep
+markdown-files/*.md
+markdown-files/*.markdown
+!markdown-files/.gitkeep
 
 # Synced/generated plan data
 plans/
