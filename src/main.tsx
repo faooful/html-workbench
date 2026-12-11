@@ -149,37 +149,6 @@ type PaletteItem = {
   run: () => void | Promise<unknown>
 }
 
-const sampleContent = `# Checkout Flow Spec
-
-This document describes the checkout flow for the **v2 redesign**.
-
-## States
-
-1. Cart
-2. Address
-3. Payment
-4. Confirmation
-
-## Requirements
-
-- [x] Guest checkout without an account
-- [ ] Saved addresses for signed-in users
-- [ ] Apple Pay and card payments
-
-## Error handling
-
-| Step | Failure | Recovery |
-| --- | --- | --- |
-| Address | Invalid postcode | Inline message, keep the form |
-| Payment | Card declined | Offer another method |
-
-> **Note:** keep every step on one screen on mobile.
-
-\`\`\`ts
-type CheckoutStep = "cart" | "address" | "payment" | "confirmation"
-\`\`\`
-`
-
 function stripMarkdownExtension(name: string) {
   return name.replace(MARKDOWN_EXTENSION, "")
 }
@@ -212,11 +181,7 @@ Write markdown on the left and see it rendered on the right. This web version ke
 type WebDoc = { name: string; content: string; mtime: number }
 
 function seedWebDocs(): WebDoc[] {
-  const now = Date.now()
-  return [
-    { name: "welcome.md", content: welcomeContent, mtime: now },
-    { name: "checkout-spec.md", content: sampleContent, mtime: now - 5 * 60_000 },
-  ]
+  return [{ name: "welcome.md", content: welcomeContent, mtime: Date.now() }]
 }
 
 function loadWebDocs(): WebDoc[] {
