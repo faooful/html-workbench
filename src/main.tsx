@@ -1,7 +1,7 @@
 import * as React from "react"
 import { createRoot } from "react-dom/client"
 import { marked } from "marked"
-import { Code2, Copy, ExternalLink, FileText, LayoutPanelTop, Menu, Moon, MoreHorizontal, Pencil, Plus, Save, Search, Sun, Trash2 } from "lucide-react"
+import { Code2, Copy, ExternalLink, FileText, FileUp, LayoutPanelTop, Menu, Moon, MoreHorizontal, Pencil, Plus, Save, Search, Sun, Trash2 } from "lucide-react"
 
 import {
   Command,
@@ -49,6 +49,8 @@ type MarkdownAPI = {
   createMarkdownFile: (dirPath: string | null, title: string) => Promise<{ name: string; path: string } | null>
   deleteMarkdownFile: (filePath: string) => Promise<boolean>
   renameMarkdownFile: (oldPath: string, newName: string) => Promise<string | null>
+  importMarkdownFiles: (filePaths?: string[]) => Promise<{ name: string; path: string }[]>
+  getPathForFile: (file: File) => string
 }
 
 declare global {
@@ -226,6 +228,12 @@ function ensureApi(): MarkdownAPI {
       contents.delete(oldPath)
       return nextPath
     },
+    async importMarkdownFiles() {
+      return []
+    },
+    getPathForFile(file) {
+      return file.name
+    },
   }
 }
 
@@ -328,11 +336,13 @@ function App() {
   const [newOpen, setNewOpen] = React.useState(false)
   const [newTitle, setNewTitle] = React.useState("")
   const [toast, setToast] = React.useState("")
+  const [dropActive, setDropActive] = React.useState(false)
   const [syncScroll, setSyncScroll] = React.useState(prefs.syncScrollEnabled !== false)
   const [slash, setSlash] = React.useState<{ open: boolean; start: number; index: number; items: SlashCommand[] }>({ open: false, start: -1, index: 0, items: [] })
   const slashRef = React.useRef(slash)
   const editorRef = React.useRef<HTMLTextAreaElement | null>(null)
   const previewRef = React.useRef<HTMLIFrameElement | null>(null)
+  const importFilesRef = React.useRef<(filePaths?: string[]) => Promise<void>>(async () => {})
   const lineRef = React.useRef<HTMLPreElement | null>(null)
   const saveTimer = React.useRef<number | null>(null)
   const syncScrollRef = React.useRef(syncScroll)
@@ -554,8 +564,25 @@ function App() {
     const onPreviewScroll = () => {
       if (syncScrollRef.current && scrollSyncSource.current !== "editor") syncEditorFromPreview()
     }
+    const onPreviewDragOver = (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes("Files")) return
+      event.preventDefault()
+      event.dataTransfer.dropEffect = "copy"
+    }
+    const onPreviewDrop = (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes("Files")) return
+      event.preventDefault()
+      const paths = Array.from(event.dataTransfer.files).map(file => api.getPathForFile(file)).filter(Boolean)
+      if (paths.length) void importFilesRef.current(paths)
+    }
     win.addEventListener("scroll", onPreviewScroll, { passive: true })
-    previewScrollCleanup.current = () => win.removeEventListener("scroll", onPreviewScroll)
+    win.addEventListener("dragover", onPreviewDragOver)
+    win.addEventListener("drop", onPreviewDrop)
+    previewScrollCleanup.current = () => {
+      win.removeEventListener("scroll", onPreviewScroll)
+      win.removeEventListener("dragover", onPreviewDragOver)
+      win.removeEventListener("drop", onPreviewDrop)
+    }
   }
 
   function commandMatches(command: SlashCommand, query: string) {
@@ -675,6 +702,43 @@ function App() {
     showToast(`Created ${result.name}`)
   }
 
+  async function importFiles(filePaths?: string[]) {
+    const imported = await api.importMarkdownFiles(filePaths)
+    if (!imported.length) {
+      if (filePaths?.length) showToast("No markdown files to import")
+      return
+    }
+    await refreshFiles()
+    await openFile(imported[imported.length - 1].path)
+    showToast(imported.length === 1 ? `Imported ${imported[0].name}` : `Imported ${imported.length} files`)
+  }
+
+  importFilesRef.current = importFiles
+
+  function hasDraggedFiles(event: React.DragEvent) {
+    return Array.from(event.dataTransfer.types).includes("Files")
+  }
+
+  function onDragOver(event: React.DragEvent) {
+    if (!hasDraggedFiles(event)) return
+    event.preventDefault()
+    event.dataTransfer.dropEffect = "copy"
+    setDropActive(true)
+  }
+
+  function onDragLeave(event: React.DragEvent) {
+    if (event.currentTarget.contains(event.relatedTarget as Node | null)) return
+    setDropActive(false)
+  }
+
+  function onDrop(event: React.DragEvent) {
+    if (!hasDraggedFiles(event)) return
+    event.preventDefault()
+    setDropActive(false)
+    const paths = Array.from(event.dataTransfer.files).map(file => api.getPathForFile(file)).filter(Boolean)
+    if (paths.length) void importFiles(paths)
+  }
+
   async function renameFile(path = activePath) {
     if (!path) return
     const current = stripMarkdownExtension(files.find(file => file.path === path)?.name || "") || "Untitled"
@@ -741,6 +805,15 @@ function App() {
       shortcut: "⌘N",
       icon: <Plus size={15} />,
       run: () => setNewOpen(true),
+    },
+    {
+      id: "action:import",
+      group: "Actions",
+      label: "Import markdown files",
+      detail: "Copy .md files from anywhere into the app library",
+      keywords: ["import open add upload existing file document markdown md"],
+      icon: <FileUp size={15} />,
+      run: () => importFiles(),
     },
     {
       id: "action:save",
@@ -927,7 +1000,7 @@ function App() {
   }
 
   return (
-    <div className={cn("app-shell", railHidden && "rail-hidden")} data-theme={theme} data-pane-mode={paneMode}>
+    <div className={cn("app-shell", railHidden && "rail-hidden", dropActive && "drop-active")} data-theme={theme} data-pane-mode={paneMode} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <Sidebar>
         <SidebarHeader>
           <div className="grid grid-cols-[minmax(0,1fr)_2.125rem] gap-2">
@@ -945,9 +1018,14 @@ function App() {
           <SidebarGroup>
             <SidebarGroupLabel>
               <span>Files</span>
-              <button className="rounded-md p-1 hover:bg-sidebar-accent" type="button" onClick={() => setNewOpen(true)} aria-label="Create markdown file">
-                <Plus size={15} />
-              </button>
+              <span className="flex items-center gap-0.5">
+                <button className="rounded-md p-1 hover:bg-sidebar-accent" type="button" onClick={() => importFiles()} aria-label="Import markdown files" title="Import markdown files">
+                  <FileUp size={15} />
+                </button>
+                <button className="rounded-md p-1 hover:bg-sidebar-accent" type="button" onClick={() => setNewOpen(true)} aria-label="Create markdown file">
+                  <Plus size={15} />
+                </button>
+              </span>
             </SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
@@ -966,7 +1044,7 @@ function App() {
                       </SidebarMenuAction>
                     </SidebarMenuItem>
                   )
-                }) : <li className="px-2 py-1 text-sm text-sidebar-foreground/50">No markdown files here yet.</li>}
+                }) : <li className="px-2 py-1 text-sm text-sidebar-foreground/50">No markdown files here yet. Drop .md files here or use import.</li>}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron')
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron')
 const path = require('path')
 const fs = require('fs')
 
@@ -20,6 +20,17 @@ function getLibraryDir() {
 }
 
 const isMarkdownName = name => /\.(md|markdown)$/i.test(name) && !name.startsWith('.')
+
+function uniqueLibraryPath(dirPath, filename) {
+  const ext = path.extname(filename)
+  const base = path.basename(filename, ext)
+  let filePath = path.join(dirPath, filename)
+  let counter = 1
+  while (fs.existsSync(filePath)) {
+    filePath = path.join(dirPath, `${base}-${counter++}${ext}`)
+  }
+  return filePath
+}
 
 function createWindow() {
   mainWindow = new BrowserWindow({
@@ -114,6 +125,32 @@ ipcMain.handle('create-markdown-file', (_, _dirPath, title) => {
   } catch (_) {
     return null
   }
+})
+
+ipcMain.handle('import-markdown-files', async (_, filePaths) => {
+  let sources = Array.isArray(filePaths) ? filePaths : []
+  if (!sources.length) {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: 'Import markdown files',
+      properties: ['openFile', 'multiSelections'],
+      filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }],
+    })
+    if (result.canceled) return []
+    sources = result.filePaths
+  }
+  const dirPath = getLibraryDir()
+  const imported = []
+  for (const source of sources) {
+    try {
+      const name = path.basename(String(source))
+      if (!isMarkdownName(name) || !fs.statSync(source).isFile()) continue
+      if (path.dirname(path.resolve(source)) === dirPath) continue
+      const filePath = uniqueLibraryPath(dirPath, name)
+      fs.copyFileSync(source, filePath, fs.constants.COPYFILE_EXCL)
+      imported.push({ name: path.basename(filePath), path: filePath })
+    } catch (_) {}
+  }
+  return imported
 })
 
 ipcMain.handle('delete-markdown-file', (_, filePath) => {

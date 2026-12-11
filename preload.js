@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require('electron')
+const { contextBridge, ipcRenderer, webUtils } = require('electron')
 
 contextBridge.exposeInMainWorld('markdownAPI', {
   listMarkdownFiles:  (dirPath)           => ipcRenderer.invoke('list-markdown-files', dirPath),
@@ -12,4 +12,6 @@ contextBridge.exposeInMainWorld('markdownAPI', {
   createMarkdownFile: (dirPath, title)    => ipcRenderer.invoke('create-markdown-file', dirPath, title),
   deleteMarkdownFile: (filePath)          => ipcRenderer.invoke('delete-markdown-file', filePath),
   renameMarkdownFile: (oldPath, newName)  => ipcRenderer.invoke('rename-markdown-file', oldPath, newName),
+  importMarkdownFiles: (filePaths)        => ipcRenderer.invoke('import-markdown-files', filePaths),
+  getPathForFile:     (file)              => webUtils.getPathForFile(file),
 })
