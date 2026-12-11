@@ -42,21 +42,30 @@ button {
 }
 
 .site-shell {
-  position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(400px, 28vw);
+  grid-template-columns: minmax(0, 1fr) minmax(480px, 46vw);
   min-height: 100vh;
-  overflow: hidden;
   background: #111111;
   color: #f7f7f5;
 }
 
 .copy-panel {
-  position: relative;
-  display: grid;
-  min-height: 100vh;
-  grid-template-rows: auto minmax(360px, 1fr) auto;
-  padding: 50px 42px 58px;
+  position: sticky;
+  top: 0;
+  display: flex;
+  height: 100vh;
+  min-width: 0;
+  flex-direction: column;
+  padding: clamp(28px, 5vh, 50px) clamp(22px, 3.5vw, 48px);
+}
+
+.copy-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: clamp(36px, 7vh, 72px);
+  padding: 32px 0;
 }
 
 .site-nav {
@@ -114,16 +123,14 @@ button {
 }
 
 .hero-copy {
-  align-self: start;
-  max-width: 980px;
-  padding-top: 66px;
+  max-width: 820px;
 }
 
 .hero-copy h1 {
   max-width: 1120px;
   margin: 0;
   color: #fbfbfa;
-  font-size: clamp(48px, 4.25vw, 74px);
+  font-size: clamp(40px, 4.2vw, 72px);
   font-weight: 590;
   letter-spacing: 0;
   line-height: 0.985;
@@ -178,7 +185,6 @@ button {
   display: grid;
   max-width: 780px;
   gap: 14px;
-  align-self: end;
 }
 
 .feature-list p {
@@ -198,155 +204,113 @@ button {
 }
 
 .screens-panel {
-  height: 100vh;
-  overflow-y: auto;
-  border-left: 1px solid rgba(255, 255, 255, 0.12);
-  background: #0f1110;
-  scrollbar-width: none;
+  display: grid;
+  align-content: start;
+  gap: 28px;
+  min-width: 0;
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  background: #0c0d0d;
+  padding: clamp(24px, 4vh, 40px) clamp(20px, 2.5vw, 36px) 48px;
 }
 
-.screens-panel::-webkit-scrollbar {
-  display: none;
-}
-
-.screen-band {
-  height: 33.34vh;
-  border-bottom: 2px solid #111111;
-  overflow: hidden;
-  background: #111111;
+.screen-card {
+  display: grid;
+  gap: 12px;
+  margin: 0;
 }
 
 .product-media {
   display: block;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
+  height: auto;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 12px;
+  background: #151515;
+}
+
+.screen-card figcaption {
+  color: #8a8a8a;
+  font-size: 14px;
+  font-weight: 560;
 }
 
 .updates-chip {
-  position: fixed;
-  right: 24px;
-  bottom: 22px;
   display: none;
-  align-items: center;
-  gap: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  border-radius: 999px;
-  background: rgba(17, 17, 17, 0.72);
-  color: #f7f7f5;
-  padding: 9px 13px;
-  font-size: 13px;
-  font-weight: 750;
-  backdrop-filter: blur(14px);
 }
 
-@media (max-width: 1180px) {
-  .site-shell {
-    grid-template-columns: minmax(0, 1fr) minmax(380px, 38vw);
-  }
-
-  .hero-copy h1 {
-    font-size: clamp(50px, 7.5vw, 76px);
-  }
-}
-
-@media (max-width: 860px) {
+@media (max-width: 1100px) {
   .site-shell {
     display: block;
-    overflow: visible;
   }
 
   .copy-panel {
-    min-height: 86vh;
-    padding: 28px 22px 38px;
+    position: static;
+    height: auto;
   }
 
-  .site-nav nav {
-    gap: 16px;
-    font-size: 15px;
-  }
-
-  .github-link {
-    min-height: 42px;
-    border-radius: 12px;
-    padding: 0 14px;
-  }
-
-  .hero-copy {
-    padding-top: 54px;
+  .copy-main {
+    gap: 40px;
+    padding: clamp(40px, 8vw, 72px) 0 8px;
   }
 
   .hero-copy h1 {
-    font-size: clamp(34px, 10.5vw, 46px);
-    line-height: 1.05;
-  }
-
-  .feature-list p {
-    grid-template-columns: minmax(0, max-content) minmax(0, 1fr);
-    font-size: 16px;
+    font-size: clamp(36px, 7vw, 64px);
+    line-height: 1.02;
   }
 
   .screens-panel {
-    height: auto;
-    overflow: visible;
     border-left: 0;
-  }
-
-  .screen-band {
-    height: 420px;
-  }
-
-  .product-media {
-    min-width: 0;
-  }
-
-  .updates-chip {
-    display: none;
+    background: transparent;
+    padding: 24px clamp(22px, 3.5vw, 48px) 56px;
   }
 }
 
-@media (max-width: 520px) {
-  .copy-panel {
-    overflow: hidden;
-  }
-
-  .site-nav {
-    align-items: center;
-  }
-
+@media (max-width: 600px) {
   .brand-mark {
-    font-size: 20px;
+    height: 44px;
     gap: 12px;
+    font-size: 20px;
   }
 
   .brand-mark::after {
-    height: 42px;
-  }
-
-  .site-nav nav {
-    gap: 10px;
-    font-size: 14px;
+    height: 36px;
   }
 
   .github-link {
-    display: none;
+    min-height: 40px;
+    border-radius: 12px;
+    padding: 0 14px;
+    font-size: 15px;
   }
 
-  .hero-copy h1 {
-    max-width: 330px;
-    font-size: 38px;
+  .promise {
+    margin-top: 20px;
+    font-size: 15px;
+    line-height: 1.45;
   }
 
-  .promise,
-  .feature-list {
-    max-width: 330px;
+  .hero-actions {
+    display: grid;
+    margin-top: 26px;
+  }
+
+  .cta {
+    justify-content: center;
+    min-height: 48px;
+    font-size: 16px;
   }
 
   .feature-list p {
     grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    font-size: 16px;
   }
 
-  .feature-list span {
-    grid-column: 1;
+  .screens-panel {
+    gap: 22px;
+  }
+
+  .screen-card figcaption {
+    font-size: 13px;
   }
 }

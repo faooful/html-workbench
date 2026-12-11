@@ -21,7 +21,7 @@ function App() {
     <main className="site-shell">
       <section className="copy-panel">
         <header className="site-nav">
-          <a className="brand-mark" href="/" aria-label="md.workbench home">
+          <a className="brand-mark" href="./" aria-label="md.workbench home">
             <span>md.workbench</span>
           </a>
           <nav aria-label="Primary navigation">
@@ -32,41 +32,46 @@ function App() {
           </nav>
         </header>
 
-        <div className="hero-copy">
-          <h1>Write markdown beside its rendered output</h1>
-          <p className="promise">Free, no sign-up, local-first. Use it in your browser or as a desktop app.</p>
-          <div className="hero-actions">
-            <a className="cta primary" href="./app.html">
-              <PenLine size={18} />
-              Open the web editor
-            </a>
-            <a className="cta" href="https://github.com/faooful/html-workbench#running-the-app" target="_blank" rel="noreferrer">
-              Get the desktop app
-              <ArrowUpRight size={17} />
-            </a>
+        <div className="copy-main">
+          <div className="hero-copy">
+            <h1>Write markdown beside its rendered output</h1>
+            <p className="promise">Free, no sign-up, local-first. Use it in your browser or as a desktop app.</p>
+            <div className="hero-actions">
+              <a className="cta primary" href="./app.html">
+                <PenLine size={18} />
+                Open the web editor
+              </a>
+              <a className="cta" href="https://github.com/faooful/html-workbench#running-the-app" target="_blank" rel="noreferrer">
+                Get the desktop app
+                <ArrowUpRight size={17} />
+              </a>
+            </div>
           </div>
-        </div>
 
-        <div className="feature-list" aria-label="Product features">
-          {features.map(([lead, detail]) => (
-            <p key={lead}>
-              <strong>{lead}</strong>
-              <span>{detail}</span>
-            </p>
-          ))}
+          <div className="feature-list" aria-label="Product features">
+            {features.map(([lead, detail]) => (
+              <p key={lead}>
+                <strong>{lead}</strong>
+                <span>{detail}</span>
+              </p>
+            ))}
+          </div>
         </div>
       </section>
 
       <section className="screens-panel" aria-label="Markdown Workbench product screenshots">
-        <div className="screen-band first">
+        <figure className="screen-card">
           <video className="product-media" src={editorVideo} autoPlay loop muted playsInline preload="auto" aria-label="Markdown editor updating a live rendered preview" />
-        </div>
-        <div className="screen-band second">
-          <video className="product-media" src={syncScrollVideo} autoPlay loop muted playsInline preload="auto" aria-label="Markdown editor and rendered preview scrolling in sync" />
-        </div>
-        <div className="screen-band third">
+          <figcaption>Write markdown and watch it render as you type</figcaption>
+        </figure>
+        <figure className="screen-card">
           <video className="product-media" src={importVideo} autoPlay loop muted playsInline preload="auto" aria-label="Dropping markdown files in to import them, then exporting" />
-        </div>
+          <figcaption>Drop in your own .md files, then export to .md, .html or PDF</figcaption>
+        </figure>
+        <figure className="screen-card">
+          <video className="product-media" src={syncScrollVideo} autoPlay loop muted playsInline preload="auto" aria-label="Markdown editor and rendered preview scrolling in sync" />
+          <figcaption>Source and preview scroll together</figcaption>
+        </figure>
       </section>
 
       <a className="updates-chip" id="updates" href="./app.html">
