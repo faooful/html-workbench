@@ -1,7 +1,7 @@
 import * as React from "react"
 import { createRoot } from "react-dom/client"
 import { marked } from "marked"
-import { Code2, Copy, ExternalLink, FileText, FileUp, LayoutPanelTop, Menu, Moon, MoreHorizontal, Pencil, Plus, Save, Search, Sun, Trash2 } from "lucide-react"
+import { ChevronDown, Code2, Copy, Download, ExternalLink, FileCode, FileText, FileUp, LayoutPanelTop, Maximize2, Menu, Minimize2, Monitor, Moon, MoreHorizontal, Pencil, Plus, Printer, Save, Search, Sun, Trash2, Upload } from "lucide-react"
 
 import {
   Command,
@@ -49,13 +49,24 @@ type MarkdownAPI = {
   createMarkdownFile: (dirPath: string | null, title: string) => Promise<{ name: string; path: string } | null>
   deleteMarkdownFile: (filePath: string) => Promise<boolean>
   renameMarkdownFile: (oldPath: string, newName: string) => Promise<string | null>
-  importMarkdownFiles: (filePaths?: string[]) => Promise<{ name: string; path: string }[]>
+  importMarkdownFiles: (filePaths?: string[]) => Promise<ImportedFile[]>
+}
+
+type ImportedFile = { name: string; path: string }
+
+type DesktopBridge = MarkdownAPI & {
   getPathForFile: (file: File) => string
+}
+
+type WorkbenchAPI = MarkdownAPI & {
+  platform: "desktop" | "web"
+  importDroppedFiles: (files: File[]) => Promise<ImportedFile[]>
+  downloadFile: (filePath: string) => Promise<void>
 }
 
 declare global {
   interface Window {
-    markdownAPI?: MarkdownAPI
+    markdownAPI?: DesktopBridge
   }
 }
 
@@ -138,12 +149,6 @@ type PaletteItem = {
   run: () => void | Promise<unknown>
 }
 
-const sampleFiles: MarkdownFile[] = [
-  { name: "checkout-spec.md", path: "/mock/checkout-spec.md", mtime: Date.now() - 5 * 60_000, size: 800, title: "Checkout Flow Spec" },
-  { name: "api-latency-report.md", path: "/mock/api-latency-report.md", mtime: Date.now() - 2 * 60 * 60_000, size: 900, title: "API Latency Report" },
-  { name: "onboarding-design.md", path: "/mock/onboarding-design.md", mtime: Date.now() - 24 * 60 * 60_000, size: 1000, title: "Onboarding Design" },
-]
-
 const sampleContent = `# Checkout Flow Spec
 
 This document describes the checkout flow for the **v2 redesign**.
@@ -179,62 +184,186 @@ function stripMarkdownExtension(name: string) {
   return name.replace(MARKDOWN_EXTENSION, "")
 }
 
-function ensureApi(): MarkdownAPI {
-  if (window.markdownAPI) return window.markdownAPI
-  let files = [...sampleFiles]
-  const contents = new Map(files.map(file => [file.path, sampleContent.replace("Checkout Flow Spec", file.title || "Untitled")]))
+const WEB_LIBRARY_KEY = "markdown-workbench.library.v1"
+const WEB_PATH_PREFIX = "browser/"
+
+const welcomeContent = `# Welcome to Markdown Workbench
+
+Write markdown on the left and see it rendered on the right. This web version keeps your library in this browser, so nothing leaves your machine.
+
+## Get started
+
+- [x] Open the workbench
+- [ ] Import your own \`.md\` files with the import button, or drop them anywhere on the window
+- [ ] Press **⌘K** to search files and actions
+- [ ] Type **/** at the start of a line for plan, spec and table snippets
+
+## Good to know
+
+| Action | How |
+| --- | --- |
+| New file | ⌘N or the + button |
+| Download or print | Export menu in the top bar |
+| Focus one pane | Expand icon on the pane header |
+
+> Want files on disk instead? Run the desktop app from the GitHub repo.
+`
+
+type WebDoc = { name: string; content: string; mtime: number }
+
+function seedWebDocs(): WebDoc[] {
+  const now = Date.now()
+  return [
+    { name: "welcome.md", content: welcomeContent, mtime: now },
+    { name: "checkout-spec.md", content: sampleContent, mtime: now - 5 * 60_000 },
+  ]
+}
+
+function loadWebDocs(): WebDoc[] {
+  try {
+    const raw = localStorage.getItem(WEB_LIBRARY_KEY)
+    if (raw) return JSON.parse(raw)
+  } catch {}
+  const seeded = seedWebDocs()
+  saveWebDocs(seeded)
+  return seeded
+}
+
+function saveWebDocs(docs: WebDoc[]) {
+  try {
+    localStorage.setItem(WEB_LIBRARY_KEY, JSON.stringify(docs))
+    return true
+  } catch {
+    return false
+  }
+}
+
+function slugify(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64) || "untitled"
+}
+
+function pickMarkdownFiles(): Promise<File[]> {
+  return new Promise(resolve => {
+    const input = document.createElement("input")
+    input.type = "file"
+    input.multiple = true
+    input.accept = ".md,.markdown,text/markdown"
+    input.addEventListener("change", () => resolve(Array.from(input.files || [])))
+    input.addEventListener("cancel", () => resolve([]))
+    input.click()
+  })
+}
+
+function downloadText(name: string, content: string, type = "text/markdown;charset=utf-8") {
+  const url = URL.createObjectURL(new Blob([content], { type }))
+  const link = document.createElement("a")
+  link.href = url
+  link.download = name
+  link.click()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+}
+
+function createWebApi(): WorkbenchAPI {
+  let docs = loadWebDocs()
+  const pathOf = (name: string) => `${WEB_PATH_PREFIX}${name}`
+  const find = (filePath: string) => docs.find(doc => pathOf(doc.name) === filePath)
+  const uniqueName = (name: string) => {
+    const ext = name.match(MARKDOWN_EXTENSION)?.[0] || ".md"
+    const base = stripMarkdownExtension(name)
+    let next = `${base}${ext}`
+    let counter = 1
+    while (docs.some(doc => doc.name === next)) next = `${base}-${counter++}${ext}`
+    return next
+  }
+  const commit = (next: WebDoc[]) => {
+    if (!saveWebDocs(next)) return false
+    docs = next
+    return true
+  }
+  const importFiles = async (files: File[]) => {
+    const imported: ImportedFile[] = []
+    const before = docs
+    let next = docs
+    for (const file of files) {
+      if (!MARKDOWN_EXTENSION.test(file.name)) continue
+      const name = uniqueName(file.name)
+      next = [...next, { name, content: await file.text(), mtime: Date.now() }]
+      docs = next
+      imported.push({ name, path: pathOf(name) })
+    }
+    if (commit(next)) return imported
+    docs = before
+    return []
+  }
+
   return {
+    platform: "web",
     async listMarkdownFiles() {
-      return files
+      return docs
+        .map(doc => ({ name: doc.name, path: pathOf(doc.name), mtime: doc.mtime, size: doc.content.length, title: inferTitle(doc.content) }))
+        .sort((a, b) => b.mtime - a.mtime)
     },
     async readFile(filePath) {
-      return contents.get(filePath) ?? sampleContent
+      return find(filePath)?.content ?? null
     },
     async writeFile(filePath, content) {
-      contents.set(filePath, content)
-      files = files.map(file => file.path === filePath ? { ...file, mtime: Date.now(), title: inferTitle(content) } : file)
-      return true
+      return commit(docs.map(doc => pathOf(doc.name) === filePath ? { ...doc, content, mtime: Date.now() } : doc))
     },
-    async openExternally() {
-      return true
+    async openExternally(filePath) {
+      const doc = find(filePath)
+      if (doc) downloadText(doc.name, doc.content)
     },
-    async revealInFinder() {
-      return true
-    },
+    async revealInFinder() {},
     async getWatchDir() {
-      return "/mock"
+      return "browser"
     },
     async setWatchDir() {
       return true
     },
     async chooseDirectory() {
-      return "/mock"
+      return "browser"
     },
     async createMarkdownFile(_dirPath, title) {
-      const slug = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "untitled"
-      const file = { name: `${slug}.md`, path: `/mock/${slug}.md`, mtime: Date.now(), size: 0, title }
-      files = [file, ...files]
-      contents.set(file.path, `# ${title}\n\nStart writing here.\n`)
-      return file
+      const name = uniqueName(`${slugify(title)}.md`)
+      const heading = title.replace(/\s+/g, " ").trim() || "Untitled"
+      if (!commit([...docs, { name, content: `# ${heading}\n\nStart writing here.\n`, mtime: Date.now() }])) return null
+      return { name, path: pathOf(name) }
     },
     async deleteMarkdownFile(filePath) {
-      files = files.filter(file => file.path !== filePath)
-      return true
+      return commit(docs.filter(doc => pathOf(doc.name) !== filePath))
     },
     async renameMarkdownFile(oldPath, newName) {
-      const nextPath = oldPath.replace(/[^/]+$/, MARKDOWN_EXTENSION.test(newName) ? newName : `${newName}.md`)
-      files = files.map(file => file.path === oldPath ? { ...file, path: nextPath, name: nextPath.split("/").pop() || newName } : file)
-      contents.set(nextPath, contents.get(oldPath) || "")
-      contents.delete(oldPath)
-      return nextPath
+      const doc = find(oldPath)
+      if (!doc) return null
+      const wanted = MARKDOWN_EXTENSION.test(newName) ? newName : `${newName}.md`
+      if (wanted === doc.name) return oldPath
+      const name = uniqueName(wanted)
+      return commit(docs.map(item => item === doc ? { ...item, name } : item)) ? pathOf(name) : null
     },
     async importMarkdownFiles() {
-      return []
+      return importFiles(await pickMarkdownFiles())
     },
-    getPathForFile(file) {
-      return file.name
+    importDroppedFiles: importFiles,
+    async downloadFile(filePath) {
+      const doc = find(filePath)
+      if (doc) downloadText(doc.name, doc.content)
     },
   }
+}
+
+function createDesktopApi(bridge: DesktopBridge): WorkbenchAPI {
+  return {
+    ...bridge,
+    platform: "desktop",
+    importDroppedFiles: files => bridge.importMarkdownFiles(files.map(file => bridge.getPathForFile(file)).filter(Boolean)),
+    async downloadFile(filePath) {
+      await bridge.revealInFinder(filePath)
+    },
+  }
+}
+
+function ensureApi(): WorkbenchAPI {
+  return window.markdownAPI ? createDesktopApi(window.markdownAPI) : createWebApi()
 }
 
 function getPrefs() {
@@ -304,6 +433,16 @@ function buildPreviewSrcdoc(content: string, theme: string) {
   return `<!DOCTYPE html><html><head>${previewStyle(theme)}</head><body><article class="markdown-body">${body}</article></body></html>`
 }
 
+function buildExportHtml(content: string, title: string) {
+  const body = marked.parse(stripFrontmatter(content), { async: false, gfm: true }) as string
+  const safeTitle = title.replace(/[<>&"]/g, char => `&#${char.charCodeAt(0)};`)
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${safeTitle}</title>${previewStyle("light")}<style>body{margin:0 auto;max-width:848px}</style></head><body><article class="markdown-body">${body}</article></body></html>`
+}
+
+function countWords(content: string) {
+  return content.trim() ? content.trim().split(/\s+/).length : 0
+}
+
 function normalizeSearch(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()
 }
@@ -315,10 +454,33 @@ function paletteItemMatches(item: PaletteItem, query: string) {
   return terms.every(term => haystack.includes(term))
 }
 
+type ThemePref = "system" | "light" | "dark"
+
+function useSystemDark() {
+  const query = "(prefers-color-scheme: dark)"
+  const [dark, setDark] = React.useState(() => window.matchMedia(query).matches)
+  React.useEffect(() => {
+    const media = window.matchMedia(query)
+    const onChange = () => setDark(media.matches)
+    media.addEventListener("change", onChange)
+    return () => media.removeEventListener("change", onChange)
+  }, [])
+  return dark
+}
+
+const THEME_OPTIONS: { value: ThemePref; label: string; icon: React.ReactNode }[] = [
+  { value: "system", label: "System", icon: <Monitor size={14} /> },
+  { value: "light", label: "Light", icon: <Sun size={14} /> },
+  { value: "dark", label: "Dark", icon: <Moon size={14} /> },
+]
+
 function App() {
   const api = React.useMemo(() => ensureApi(), [])
   const prefs = React.useMemo(() => getPrefs(), [])
-  const [theme, setThemeState] = React.useState<string>(prefs.theme || "dark")
+  const [themePref, setThemePref] = React.useState<ThemePref>(prefs.theme === "light" || prefs.theme === "dark" ? prefs.theme : "system")
+  const systemDark = useSystemDark()
+  const theme = themePref === "system" ? (systemDark ? "dark" : "light") : themePref
+  const [exportOpen, setExportOpen] = React.useState(false)
   const [paneMode, setPaneMode] = React.useState<"split" | "editor" | "preview">("split")
   const [railHidden, setRailHidden] = React.useState(false)
   const [files, setFiles] = React.useState<MarkdownFile[]>([])
@@ -342,7 +504,7 @@ function App() {
   const slashRef = React.useRef(slash)
   const editorRef = React.useRef<HTMLTextAreaElement | null>(null)
   const previewRef = React.useRef<HTMLIFrameElement | null>(null)
-  const importFilesRef = React.useRef<(filePaths?: string[]) => Promise<void>>(async () => {})
+  const importDroppedRef = React.useRef<(files: File[]) => Promise<void>>(async () => {})
   const lineRef = React.useRef<HTMLPreElement | null>(null)
   const saveTimer = React.useRef<number | null>(null)
   const syncScrollRef = React.useRef(syncScroll)
@@ -354,6 +516,7 @@ function App() {
   const activeFile = files.find(file => file.path === activePath)
   const activeTitle = activeFile?.title || (activeFile ? stripMarkdownExtension(activeFile.name) : "") || inferTitle(content) || "Untitled"
   const lineCount = Math.max(1, content.split("\n").length)
+  const wordCount = React.useMemo(() => countWords(content), [content])
   const lineNumbers = Array.from({ length: lineCount }, (_, index) => index + 1).join("\n")
 
   React.useEffect(() => {
@@ -375,8 +538,8 @@ function App() {
     window.setTimeout(() => setToast(""), 1800)
   }, [])
 
-  const setTheme = React.useCallback((next: string) => {
-    setThemeState(next)
+  const setTheme = React.useCallback((next: ThemePref) => {
+    setThemePref(next)
     setPrefs({ theme: next })
   }, [])
 
@@ -476,6 +639,7 @@ function App() {
       if (event.key === "Escape") {
         setPaletteOpen(false)
         setMenuOpen(false)
+        setExportOpen(false)
         setNewOpen(false)
       }
     }
@@ -572,8 +736,8 @@ function App() {
     const onPreviewDrop = (event: DragEvent) => {
       if (!event.dataTransfer?.types.includes("Files")) return
       event.preventDefault()
-      const paths = Array.from(event.dataTransfer.files).map(file => api.getPathForFile(file)).filter(Boolean)
-      if (paths.length) void importFilesRef.current(paths)
+      const files = Array.from(event.dataTransfer.files)
+      if (files.length) void importDroppedRef.current(files)
     }
     win.addEventListener("scroll", onPreviewScroll, { passive: true })
     win.addEventListener("dragover", onPreviewDragOver)
@@ -702,18 +866,24 @@ function App() {
     showToast(`Created ${result.name}`)
   }
 
-  async function importFiles(filePaths?: string[]) {
-    const imported = await api.importMarkdownFiles(filePaths)
-    if (!imported.length) {
-      if (filePaths?.length) showToast("No markdown files to import")
-      return
-    }
+  async function importFiles() {
+    await finishImport(await api.importMarkdownFiles())
+  }
+
+  async function importDropped(files: File[]) {
+    const imported = await api.importDroppedFiles(files)
+    if (!imported.length) return showToast("No markdown files to import")
+    await finishImport(imported)
+  }
+
+  async function finishImport(imported: ImportedFile[]) {
+    if (!imported.length) return
     await refreshFiles()
     await openFile(imported[imported.length - 1].path)
     showToast(imported.length === 1 ? `Imported ${imported[0].name}` : `Imported ${imported.length} files`)
   }
 
-  importFilesRef.current = importFiles
+  importDroppedRef.current = importDropped
 
   function hasDraggedFiles(event: React.DragEvent) {
     return Array.from(event.dataTransfer.types).includes("Files")
@@ -735,8 +905,8 @@ function App() {
     if (!hasDraggedFiles(event)) return
     event.preventDefault()
     setDropActive(false)
-    const paths = Array.from(event.dataTransfer.files).map(file => api.getPathForFile(file)).filter(Boolean)
-    if (paths.length) void importFiles(paths)
+    const files = Array.from(event.dataTransfer.files)
+    if (files.length) void importDropped(files)
   }
 
   async function renameFile(path = activePath) {
@@ -762,6 +932,28 @@ function App() {
       setActivePath(null)
       setContent("")
     }
+  }
+
+  function exportFileName(ext: string) {
+    const name = files.find(file => file.path === activePath)?.name || `${slugify(activeTitle)}.md`
+    return `${stripMarkdownExtension(name)}.${ext}`
+  }
+
+  function exportMarkdown() {
+    downloadText(exportFileName("md"), content)
+  }
+
+  function exportHtml() {
+    downloadText(exportFileName("html"), buildExportHtml(content, activeTitle), "text/html;charset=utf-8")
+  }
+
+  function printPreview() {
+    previewRef.current?.contentWindow?.print()
+  }
+
+  async function copyHtml() {
+    await navigator.clipboard.writeText(marked.parse(stripFrontmatter(content), { async: false, gfm: true }) as string)
+    showToast("Copied HTML")
   }
 
   async function copyBrief() {
@@ -835,6 +1027,33 @@ function App() {
       run: () => setTheme(theme === "dark" ? "light" : "dark"),
     },
     {
+      id: "action:export-md",
+      group: "Actions",
+      label: "Download as Markdown",
+      detail: "Save the current document as a .md file",
+      keywords: ["export download save markdown md file"],
+      icon: <Download size={15} />,
+      run: () => exportMarkdown(),
+    },
+    {
+      id: "action:export-html",
+      group: "Actions",
+      label: "Download as HTML",
+      detail: "Save the rendered document as a standalone .html page",
+      keywords: ["export download html web page"],
+      icon: <FileCode size={15} />,
+      run: () => exportHtml(),
+    },
+    {
+      id: "action:print",
+      group: "Actions",
+      label: "Print or save as PDF",
+      detail: "Print the rendered preview",
+      keywords: ["export print pdf"],
+      icon: <Printer size={15} />,
+      run: () => printPreview(),
+    },
+    {
       id: "action:autosave",
       group: "Actions",
       label: autosave ? "Turn autosave off" : "Turn autosave on",
@@ -883,7 +1102,7 @@ function App() {
         icon: <Copy size={15} />,
         run: copyBrief,
       },
-      {
+      ...(api.platform === "desktop" ? [{
         id: "action:browser",
         group: "Actions" as const,
         label: "Open in default app",
@@ -900,7 +1119,7 @@ function App() {
         keywords: ["reveal finder folder show"],
         icon: <ExternalLink size={15} />,
         run: () => api.revealInFinder(activePath),
-      },
+      }] : []),
       {
         id: "action:delete",
         group: "Actions" as const,
@@ -1002,30 +1221,30 @@ function App() {
   return (
     <div className={cn("app-shell", railHidden && "rail-hidden", dropActive && "drop-active")} data-theme={theme} data-pane-mode={paneMode} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <Sidebar>
-        <SidebarHeader>
-          <div className="grid grid-cols-[minmax(0,1fr)_2.125rem] gap-2">
-            <button className="flex h-9 w-full items-center gap-2 rounded-lg border border-sidebar-border px-3 text-left text-sidebar-foreground/65 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" type="button" onClick={() => setPaletteOpen(true)}>
-              <Search size={15} />
-              <span className="min-w-0 flex-1 truncate">Search files, actions...</span>
-              <kbd className="rounded border border-sidebar-border bg-sidebar-accent px-1.5 py-0.5 text-[10px]">⌘K</kbd>
-            </button>
-            <button className="flex h-9 w-9 items-center justify-center rounded-lg border border-sidebar-border text-sidebar-foreground/70 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground" type="button" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} title={theme === "dark" ? "Light mode" : "Dark mode"}>
-              {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
-            </button>
+        <SidebarHeader className={cn(api.platform === "web" && "pt-5")}>
+          <div className="brand-row">
+            <span className="brand-mark">md.workbench</span>
+            <span className="brand-badge">{api.platform === "web" ? "Web" : "Desktop"}</span>
           </div>
+          <button className="sidebar-button primary" type="button" onClick={() => setNewOpen(true)}>
+            <Plus size={15} />
+            <span>New file</span>
+            <kbd>⌘N</kbd>
+          </button>
+          <button className="sidebar-button" type="button" onClick={() => importFiles()}>
+            <Upload size={15} />
+            <span>Import markdown files</span>
+          </button>
+          <button className="sidebar-button quiet" type="button" onClick={() => setPaletteOpen(true)}>
+            <Search size={15} />
+            <span>Search files, actions...</span>
+            <kbd>⌘K</kbd>
+          </button>
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
             <SidebarGroupLabel>
-              <span>Files</span>
-              <span className="flex items-center gap-0.5">
-                <button className="rounded-md p-1 hover:bg-sidebar-accent" type="button" onClick={() => importFiles()} aria-label="Import markdown files" title="Import markdown files">
-                  <FileUp size={15} />
-                </button>
-                <button className="rounded-md p-1 hover:bg-sidebar-accent" type="button" onClick={() => setNewOpen(true)} aria-label="Create markdown file">
-                  <Plus size={15} />
-                </button>
-              </span>
+              <span>Files ({files.length})</span>
             </SidebarGroupLabel>
             <SidebarGroupContent>
               <SidebarMenu>
@@ -1044,11 +1263,22 @@ function App() {
                       </SidebarMenuAction>
                     </SidebarMenuItem>
                   )
-                }) : <li className="px-2 py-1 text-sm text-sidebar-foreground/50">No markdown files here yet. Drop .md files here or use import.</li>}
+                }) : <li className="px-2 py-1 text-sm text-sidebar-foreground/50">No markdown files yet. Create one, import some, or drop .md files anywhere on the window.</li>}
               </SidebarMenu>
             </SidebarGroupContent>
           </SidebarGroup>
         </SidebarContent>
+        <div className="sidebar-footer">
+          <div className="theme-switch" role="radiogroup" aria-label="Theme">
+            {THEME_OPTIONS.map(option => (
+              <button key={option.value} type="button" role="radio" aria-checked={themePref === option.value} className={cn(themePref === option.value && "active")} onClick={() => setTheme(option.value)}>
+                {option.icon}
+                <span>{option.label}</span>
+              </button>
+            ))}
+          </div>
+          <p>{api.platform === "web" ? "Free, no sign-up. Files are saved in this browser's local storage." : "Free and local. Files are saved as .md on this Mac."}</p>
+        </div>
         <SidebarRail />
       </Sidebar>
 
@@ -1060,14 +1290,32 @@ function App() {
             <button className="icon-button" type="button" onClick={() => renameFile()} aria-label="Rename file"><Pencil size={14} /></button>
           </div>
           <div className="topbar-actions">
-            <button className="control-button" type="button" onClick={() => saveNow().then(ok => ok && showToast("Saved"))}>Save</button>
-            <button className="icon-button" type="button" onClick={() => setMenuOpen(value => !value)} aria-label="More actions"><MoreHorizontal size={16} /></button>
+            <button className="control-button ghost" type="button" onClick={() => saveNow().then(ok => ok && showToast("Saved"))}>
+              <Save size={14} />
+              <span>Save</span>
+              <kbd>⌘S</kbd>
+            </button>
+            <button className="control-button accent" type="button" onClick={() => { setMenuOpen(false); setExportOpen(value => !value) }} aria-expanded={exportOpen}>
+              <Download size={14} />
+              <span>Export</span>
+              <ChevronDown size={14} />
+            </button>
+            <button className="icon-button" type="button" onClick={() => { setExportOpen(false); setMenuOpen(value => !value) }} aria-label="More actions"><MoreHorizontal size={16} /></button>
+            {exportOpen && (
+              <div className="popover">
+                <button type="button" onClick={() => { setExportOpen(false); exportMarkdown() }}><FileText size={14} />Markdown (.md)</button>
+                <button type="button" onClick={() => { setExportOpen(false); exportHtml() }}><FileCode size={14} />HTML page (.html)</button>
+                <button type="button" onClick={() => { setExportOpen(false); printPreview() }}><Printer size={14} />Print or save as PDF</button>
+                <hr />
+                <button type="button" onClick={() => { setExportOpen(false); void copyHtml() }}><Code2 size={14} />Copy rendered HTML</button>
+              </div>
+            )}
             {menuOpen && (
               <div className="popover">
                 <button type="button" onClick={() => { setMenuOpen(false); void copyPath() }}>Copy path</button>
                 <button type="button" onClick={() => { setMenuOpen(false); void copyBrief() }}>Copy agent brief</button>
-                <button type="button" onClick={() => { setMenuOpen(false); activePath && void api.openExternally(activePath) }}>Open in default app</button>
-                <button type="button" onClick={() => { setMenuOpen(false); activePath && void api.revealInFinder(activePath) }}>Reveal in Finder</button>
+                {api.platform === "desktop" && <button type="button" onClick={() => { setMenuOpen(false); activePath && void api.openExternally(activePath) }}>Open in default app</button>}
+                {api.platform === "desktop" && <button type="button" onClick={() => { setMenuOpen(false); activePath && void api.revealInFinder(activePath) }}>Reveal in Finder</button>}
                 <hr />
                 <button type="button" onClick={() => { setMenuOpen(false); void renameFile() }}>Rename file</button>
                 <button type="button" onClick={() => { setMenuOpen(false); void deleteFile() }}>Delete file</button>
@@ -1077,8 +1325,18 @@ function App() {
         </header>
 
         <div className="pane-toolbar">
-          <div className="pane-title editor-title"><span>Markdown</span><button className="icon-button" type="button" onClick={() => setPaneMode(paneMode === "editor" ? "split" : "editor")}>↗</button></div>
-          <div className="pane-title preview-title"><span>Preview</span><button className="icon-button" type="button" onClick={() => setPaneMode(paneMode === "preview" ? "split" : "preview")}>↗</button></div>
+          <div className="pane-title editor-title">
+            <span>Markdown editor</span>
+            <button className="pane-button" type="button" onClick={() => setPaneMode(paneMode === "editor" ? "split" : "editor")} aria-label={paneMode === "editor" ? "Show split view" : "Expand editor"} title={paneMode === "editor" ? "Split view" : "Expand editor"}>
+              {paneMode === "editor" ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            </button>
+          </div>
+          <div className="pane-title preview-title">
+            <span>Live preview</span>
+            <button className="pane-button" type="button" onClick={() => setPaneMode(paneMode === "preview" ? "split" : "preview")} aria-label={paneMode === "preview" ? "Show split view" : "Expand preview"} title={paneMode === "preview" ? "Split view" : "Expand preview"}>
+              {paneMode === "preview" ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+            </button>
+          </div>
         </div>
 
         <div className="splitter">
@@ -1136,20 +1394,21 @@ function App() {
 
         <footer className="statusbar">
           <div className="status-left">
-            <span>{dirty ? "Unsaved" : saveLabel}</span>
-            <span>Lines: {lineCount}</span>
-            <span>{watchDir ? "App Library" : "Library unavailable"}</span>
+            <span className={cn("save-state", dirty && "dirty")}>{dirty ? "Unsaved" : saveLabel}</span>
+            <span>Characters <b>{content.length.toLocaleString()}</b></span>
+            <span>Words <b>{wordCount.toLocaleString()}</b></span>
+            <span>Lines <b>{lineCount.toLocaleString()}</b></span>
           </div>
           <div className="status-actions">
             <label className="autosave-toggle">
               <input type="checkbox" checked={autosave} onChange={event => { setAutosave(event.target.checked); setPrefs({ autosaveEnabled: event.target.checked }) }} />
               <span>Autosave</span>
             </label>
+            <button className="delay-button" type="button" onClick={cycleDelay} title="Autosave delay">{Math.round(autosaveDelay / 1000)}s</button>
             <label className="autosave-toggle">
               <input type="checkbox" checked={syncScroll} onChange={event => { setSyncScroll(event.target.checked); setPrefs({ syncScrollEnabled: event.target.checked }) }} />
               <span>Sync scroll</span>
             </label>
-            <button className="control-button" type="button" onClick={cycleDelay}>{Math.round(autosaveDelay / 1000)}s</button>
           </div>
         </footer>
       </main>
@@ -1213,11 +1472,11 @@ function App() {
             </div>
             <label className="grid gap-2 text-sm text-[var(--text-secondary)]">
               <span>Title</span>
-              <input value={newTitle} onChange={event => setNewTitle(event.target.value)} placeholder="My Report" required />
+              <input value={newTitle} onChange={event => setNewTitle(event.target.value)} placeholder="My Report" required autoFocus />
             </label>
             <div className="flex justify-end gap-2">
               <button className="control-button" type="button" onClick={() => setNewOpen(false)}>Cancel</button>
-              <button className="control-button" type="submit">Create file</button>
+              <button className="control-button accent" type="submit">Create file</button>
             </div>
           </form>
         </div>

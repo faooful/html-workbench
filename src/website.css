@@ -140,6 +140,40 @@ button {
   font-weight: 760;
 }
 
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 34px;
+}
+
+.cta {
+  display: inline-flex;
+  min-height: 52px;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 14px;
+  padding: 0 22px;
+  color: #ffffff;
+  font-size: 17px;
+  font-weight: 650;
+}
+
+.cta:hover {
+  border-color: rgba(255, 255, 255, 0.3);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.cta.primary {
+  border-color: transparent;
+  background: #ff6d3a;
+}
+
+.cta.primary:hover {
+  background: #f25a26;
+}
+
 .feature-list {
   display: grid;
   max-width: 780px;

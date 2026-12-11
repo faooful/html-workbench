@@ -1,8 +1,13 @@
 # Markdown Workbench
 
-Markdown Workbench is a local-first desktop app for creating, editing, and rendering `.md` files side by side: markdown source on the left, the rendered output on the right. It is built for turning working notes, implementation plans, UI specs, and agent handoff docs into plain markdown files that live on your machine.
+Markdown Workbench is a local-first app for creating, editing, and rendering `.md` files side by side: markdown source on the left, the rendered output on the right. It is built for turning working notes, implementation plans, UI specs, and agent handoff docs into plain markdown files that live on your machine.
 
-The project also includes a small marketing website for Markdown Workbench, while the Electron app keeps its own renderer entry so the product UI and website UI stay separate.
+It runs two ways:
+
+- **Web:** open [faooful.github.io/html-workbench/app.html](https://faooful.github.io/html-workbench/app.html). No sign-up; your library is saved in your browser's local storage.
+- **Desktop:** an Electron app that saves real `.md` files to disk (see [Running The App](#running-the-app)).
+
+The project also includes a small marketing website at [faooful.github.io/html-workbench](https://faooful.github.io/html-workbench/).
 
 ## Product Demos
 
@@ -14,20 +19,23 @@ The project also includes a small marketing website for Markdown Workbench, whil
 
 ![Sync scrolling demo](src/assets/readme-sync-scroll.gif)
 
-### Local markdown library workflow
+### Import your own files, then export
 
-![Local markdown library workflow demo](src/assets/readme-new-file.gif)
+![Dropping markdown files in to import them, then opening the export menu](src/assets/readme-import.gif)
 
 ## What It Does
 
-- Keeps a local `markdown-files/` library of user-created `.md` documents.
+- Keeps a local library of `.md` documents: a `markdown-files/` folder on desktop, or browser local storage on the web.
+- Imports your own `.md` / `.markdown` files with the Import button, the command palette, or by dropping them anywhere on the window.
+- Exports the current document as `.md`, as a standalone `.html` page, or to PDF via print.
 - Lists saved files by recent activity, titled by their first `#` heading (or frontmatter `title:`), and restores the last opened document.
 - Provides a split markdown editor and live rendered preview (GitHub-flavored markdown: tables, task lists, fenced code, blockquotes).
 - Supports editor-only, preview-only, and split-pane modes.
 - Updates the preview without reloading the iframe on every keystroke.
 - Autosaves changes back to disk with a configurable delay.
 - Adds optional sync scrolling between the source pane and preview pane.
-- Creates, renames, deletes, reveals, and opens markdown files through Electron IPC.
+- Creates, renames, deletes, reveals, and opens markdown files through Electron IPC (desktop).
+- Follows your system light/dark theme, or lets you pin one.
 - Includes slash snippets for plans, prototypes, requirements, tables, decisions, code blocks, and common markdown blocks.
 - Continues bulleted, numbered, and task lists when you press Enter.
 - Provides a command palette for file navigation, view modes, save actions, copy actions, and preferences.
@@ -44,7 +52,7 @@ The project also includes a small marketing website for Markdown Workbench, whil
 ## Project Structure
 
 ```text
-src/main.tsx        # Electron app renderer
+src/main.tsx        # App renderer (Electron and web)
 src/styles.css      # Electron app styling
 src/app.html        # Electron app entry page
 src/website.tsx     # Marketing website renderer

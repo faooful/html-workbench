@@ -1,18 +1,19 @@
 import * as React from "react"
 import { createRoot } from "react-dom/client"
-import { ArrowUpRight, GitBranch, Sparkles } from "lucide-react"
+import { ArrowUpRight, GitBranch, PenLine, Sparkles } from "lucide-react"
 
 import editorVideo from "./assets/markdown-workbench-editor.mp4"
-import newFileVideo from "./assets/markdown-workbench-new-file.mp4"
+import importVideo from "./assets/markdown-workbench-import.mp4"
 import syncScrollVideo from "./assets/markdown-workbench-sync-scroll.mp4"
 import "./website.css"
 
 const features = [
-  ["Local", "markdown files stay on your machine"],
-  ["Instant render", "preview updates as you type"],
+  ["Live preview", "rendered output updates as you type"],
+  ["Import anything", "drop your own .md files straight in"],
+  ["Export", "download .md or .html, or print to PDF"],
+  ["Local-first", "saved in your browser or as files on your Mac"],
+  ["Slash snippets", "plans, specs, tables and decisions"],
   ["Agent ready", "copy the file path and full brief"],
-  ["Plain text", "portable .md files, readable anywhere"],
-  ["Slash snippets", "plans, prototypes, tables and notes"],
 ]
 
 function App() {
@@ -32,8 +33,18 @@ function App() {
         </header>
 
         <div className="hero-copy">
-          <h1>Fast local app for rendering your workspace markdown files</h1>
-          <p className="promise">Free and local-first. Your markdown stays with you.</p>
+          <h1>Write markdown beside its rendered output</h1>
+          <p className="promise">Free, no sign-up, local-first. Use it in your browser or as a desktop app.</p>
+          <div className="hero-actions">
+            <a className="cta primary" href="./app.html">
+              <PenLine size={18} />
+              Open the web editor
+            </a>
+            <a className="cta" href="https://github.com/faooful/html-workbench#running-the-app" target="_blank" rel="noreferrer">
+              Get the desktop app
+              <ArrowUpRight size={17} />
+            </a>
+          </div>
         </div>
 
         <div className="feature-list" aria-label="Product features">
@@ -54,13 +65,13 @@ function App() {
           <video className="product-media" src={syncScrollVideo} autoPlay loop muted playsInline preload="auto" aria-label="Markdown editor and rendered preview scrolling in sync" />
         </div>
         <div className="screen-band third">
-          <video className="product-media" src={newFileVideo} autoPlay loop muted playsInline preload="auto" aria-label="Creating a new local markdown file" />
+          <video className="product-media" src={importVideo} autoPlay loop muted playsInline preload="auto" aria-label="Dropping markdown files in to import them, then exporting" />
         </div>
       </section>
 
-      <a className="updates-chip" id="updates" href="#download">
+      <a className="updates-chip" id="updates" href="./app.html">
         <Sparkles size={15} />
-        Markdown Workbench desktop preview
+        New: import, export and a web version
         <ArrowUpRight size={15} />
       </a>
     </main>
