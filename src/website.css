@@ -50,10 +50,8 @@ button {
 }
 
 .copy-panel {
-  position: sticky;
-  top: 0;
   display: flex;
-  height: 100vh;
+  min-height: 100vh;
   min-width: 0;
   flex-direction: column;
   padding: clamp(28px, 5vh, 50px) clamp(22px, 3.5vw, 48px);
@@ -203,35 +201,36 @@ button {
   font-weight: 820;
 }
 
+/* Wide screens: the demos fill the right column edge to edge, full height. */
 .screens-panel {
+  position: sticky;
+  top: 0;
   display: grid;
-  align-content: start;
-  gap: 28px;
+  height: 100vh;
   min-width: 0;
-  border-left: 1px solid rgba(255, 255, 255, 0.1);
-  background: #0c0d0d;
-  padding: clamp(24px, 4vh, 40px) clamp(20px, 2.5vw, 36px) 48px;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 2px;
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  background: #111111;
 }
 
 .screen-card {
-  display: grid;
-  gap: 12px;
+  min-height: 0;
   margin: 0;
+  overflow: hidden;
+  background: #0f1110;
 }
 
 .product-media {
   display: block;
   width: 100%;
-  height: auto;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  border-radius: 12px;
-  background: #151515;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
 }
 
 .screen-card figcaption {
-  color: #8a8a8a;
-  font-size: 14px;
-  font-weight: 560;
+  display: none;
 }
 
 .updates-chip {
@@ -244,8 +243,7 @@ button {
   }
 
   .copy-panel {
-    position: static;
-    height: auto;
+    min-height: 0;
   }
 
   .copy-main {
@@ -259,9 +257,35 @@ button {
   }
 
   .screens-panel {
+    position: static;
+    display: grid;
+    height: auto;
+    grid-template-rows: none;
+    gap: 28px;
     border-left: 0;
     background: transparent;
     padding: 24px clamp(22px, 3.5vw, 48px) 56px;
+  }
+
+  .screen-card {
+    display: grid;
+    gap: 12px;
+    overflow: visible;
+    background: transparent;
+  }
+
+  .product-media {
+    height: auto;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    background: #151515;
+  }
+
+  .screen-card figcaption {
+    display: block;
+    color: #8a8a8a;
+    font-size: 14px;
+    font-weight: 560;
   }
 }
 
