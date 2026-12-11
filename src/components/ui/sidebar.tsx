@@ -17,7 +17,7 @@ function Sidebar({ className, ...props }: React.ComponentProps<"aside">) {
 }
 
 function SidebarHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-slot="sidebar-header" className={cn("grid gap-2 px-5 pb-2 pt-11", className)} {...props} />
+  return <div data-slot="sidebar-header" className={cn("grid gap-2 px-2 pb-2 pt-11", className)} {...props} />
 }
 
 function SidebarContent({ className, ...props }: React.ComponentProps<"div">) {
