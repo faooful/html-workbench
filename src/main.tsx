@@ -202,7 +202,7 @@ Write markdown on the left and see it rendered on the right. This web version ke
 
 | Action | How |
 | --- | --- |
-| New file | ⌘N or the + button |
+| New file | **New file** button in the sidebar |
 | Download or print | Export menu in the top bar |
 | Focus one pane | Expand icon on the pane header |
 
@@ -994,7 +994,6 @@ function App() {
       label: "New markdown file",
       detail: "Create a document in the app library",
       keywords: ["create file document markdown md new plus"],
-      shortcut: "⌘N",
       icon: <Plus size={15} />,
       run: () => setNewOpen(true),
     },
@@ -1226,18 +1225,18 @@ function App() {
             <span className="brand-mark">md.workbench</span>
             <span className="brand-badge">{api.platform === "web" ? "Web" : "Desktop"}</span>
           </div>
-          <button className="sidebar-button primary" type="button" onClick={() => setNewOpen(true)}>
-            <Plus size={15} />
-            <span>New file</span>
-            <kbd>⌘N</kbd>
-          </button>
-          <button className="sidebar-button" type="button" onClick={() => importFiles()}>
-            <Upload size={15} />
-            <span>Import markdown files</span>
-          </button>
-          <button className="sidebar-button quiet" type="button" onClick={() => setPaletteOpen(true)}>
-            <Search size={15} />
-            <span>Search files, actions...</span>
+          <div className="sidebar-actions">
+            <button className="sidebar-button primary" type="button" onClick={() => setNewOpen(true)}>
+              <Plus size={15} />
+              <span>New file</span>
+            </button>
+            <button className="sidebar-icon-button" type="button" onClick={() => importFiles()} aria-label="Import markdown files" title="Import markdown files">
+              <Upload size={15} />
+            </button>
+          </div>
+          <button className="sidebar-search" type="button" onClick={() => setPaletteOpen(true)}>
+            <Search size={14} />
+            <span>Search</span>
             <kbd>⌘K</kbd>
           </button>
         </SidebarHeader>
