@@ -1,7 +1,7 @@
 import * as React from "react"
 import { createRoot } from "react-dom/client"
 import { marked } from "marked"
-import { ChevronDown, Code2, Copy, Download, ExternalLink, FileCode, FileText, FileUp, LayoutPanelTop, Maximize2, Menu, Minimize2, Monitor, Moon, MoreHorizontal, Pencil, Plus, Printer, Save, Search, Sun, Trash2, Upload } from "lucide-react"
+import { ChevronDown, Code2, Copy, Download, ExternalLink, FileCode, FileText, FileUp, LayoutPanelTop, Maximize2, PanelLeftClose, PanelLeftOpen, Minimize2, Monitor, Moon, MoreHorizontal, Pencil, Plus, Printer, Save, Search, Sun, Trash2, Upload } from "lucide-react"
 
 import {
   Command,
@@ -1127,7 +1127,7 @@ function App() {
       label: railHidden ? "Show sidebar" : "Hide sidebar",
       detail: "Toggle the file library rail",
       keywords: ["sidebar rail files navigation hide show"],
-      icon: <Menu size={15} />,
+      icon: railHidden ? <PanelLeftOpen size={15} /> : <PanelLeftClose size={15} />,
       run: () => setRailHidden(value => !value),
     },
   ]
@@ -1183,7 +1183,7 @@ function App() {
   }
 
   return (
-    <div className={cn("app-shell", railHidden && "rail-hidden", dropActive && "drop-active")} data-theme={theme} data-pane-mode={paneMode} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
+    <div className={cn("app-shell", railHidden && "rail-hidden", dropActive && "drop-active")} data-theme={theme} data-platform={api.platform} data-pane-mode={paneMode} onDragOver={onDragOver} onDragLeave={onDragLeave} onDrop={onDrop}>
       <Sidebar>
         <SidebarHeader className={cn(api.platform === "web" && "pt-5")}>
           <div className="brand-row">
@@ -1249,7 +1249,7 @@ function App() {
       <main className="workspace">
         <header className="topbar">
           <div className="doc-title-wrap">
-            <button className="icon-button" type="button" onClick={() => setRailHidden(value => !value)} aria-label="Toggle sidebar"><Menu size={16} /></button>
+            <button className="icon-button" type="button" onClick={() => setRailHidden(value => !value)} aria-label={railHidden ? "Show sidebar" : "Hide sidebar"} title={railHidden ? "Show sidebar" : "Hide sidebar"}>{railHidden ? <PanelLeftOpen size={16} /> : <PanelLeftClose size={16} />}</button>
             <h2 className="active-title">{activeTitle}</h2>
             <button className="icon-button" type="button" onClick={() => renameFile()} aria-label="Rename file"><Pencil size={14} /></button>
           </div>

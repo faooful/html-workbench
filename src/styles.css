@@ -156,7 +156,8 @@ button {
   -webkit-app-region: drag;
 }
 
-.app-shell.rail-hidden .topbar {
+/* Leave room for the macOS window buttons in the desktop app. */
+.app-shell[data-platform="desktop"].rail-hidden .topbar {
   padding-left: 92px;
 }
 
